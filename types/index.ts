@@ -2,7 +2,7 @@
 // Primitive / Utility Types
 // ─────────────────────────────────────────────
 
-export type Timestamp = string; // ISO-8601 string — unified across Firebase and MySQL
+export type Timestamp = string;
 export type Unsubscribe = () => void;
 
 // ─────────────────────────────────────────────
@@ -22,18 +22,19 @@ export interface AdminUser {
 
 export interface AuthResult {
   user: AdminUser;
-  accessToken: string;
-  refreshToken: string;
+  accessToken: string;       // Firebase: ID token  | Server: JWT access token
+  refreshToken: string;      // Firebase: SDK token | Server: JWT refresh token
+  sessionExpiresAt: number;  // Unix ms — drives the expiry watcher in authStore
 }
 
 export interface LoginAttemptState {
   count: number;
-  lastAttempt: number; // Unix ms
-  lockedUntil: number | null; // Unix ms
+  lastAttempt: number;
+  lockedUntil: number | null;
 }
 
 // ─────────────────────────────────────────────
-// Section Types (used in Page.sections)
+// Section Types
 // ─────────────────────────────────────────────
 
 export interface HeroSection {
@@ -126,17 +127,19 @@ export interface SiteSettings {
   updatedAt: Timestamp;
 }
 
-// ─────────────────────────────────────────────
-// Adapter Generic Content Item
-// ─────────────────────────────────────────────
-
 export type ContentItem = Page | MediaItem | SiteSettings | AuditLog;
 
 // ─────────────────────────────────────────────
 // Audit Log
 // ─────────────────────────────────────────────
 
-export type AuditAction = "create" | "update" | "delete" | "restore" | "publish" | "unpublish";
+export type AuditAction =
+  | "create"
+  | "update"
+  | "delete"
+  | "restore"
+  | "publish"
+  | "unpublish";
 
 export interface AuditLog {
   id: string;
@@ -174,12 +177,13 @@ export interface ApiError {
   ok: false;
   error: string;
   code?: string;
+  lockedUntil?: number;
 }
 
 export type ApiResponse<T> = ApiSuccess<T> | ApiError;
 
 // ─────────────────────────────────────────────
-// Concurrent Edit Warning (optimistic locking)
+// Edit Conflict / Migration
 // ─────────────────────────────────────────────
 
 export interface EditConflict {
@@ -187,10 +191,6 @@ export interface EditConflict {
   modifiedBy: string;
   serverUpdatedAt: Timestamp;
 }
-
-// ─────────────────────────────────────────────
-// Migration Warning (backend mode switch)
-// ─────────────────────────────────────────────
 
 export interface MigrationStatus {
   fromMode: "firebase" | "server";
@@ -210,12 +210,13 @@ export interface DashboardStats {
 }
 
 // ─────────────────────────────────────────────
-// JWT Payload (server mode)
+// JWT Payloads
 // ─────────────────────────────────────────────
 
 export interface JwtAccessPayload {
-  sub: string;       // adminId
+  sub: string;    // adminId
   email: string;
+  name: string;   // included to avoid DB round-trip in /api/auth/me
   role: AdminRole;
   type: "access";
   iat: number;
@@ -223,19 +224,21 @@ export interface JwtAccessPayload {
 }
 
 export interface JwtRefreshPayload {
-  sub: string;
+  sub: string;    // adminId
+  jti: string;    // DB record ID — enables O(1) revocation lookup
   type: "refresh";
   iat: number;
   exp: number;
 }
 
 // ─────────────────────────────────────────────
-// Zustand Store Slices (shape only)
+// Zustand Store Shapes
 // ─────────────────────────────────────────────
 
 export interface AuthStoreState {
   user: AdminUser | null;
   accessToken: string | null;
+  refreshToken: string | null;
   isLoading: boolean;
   isSessionExpiringSoon: boolean;
   sessionExpiresAt: number | null;
