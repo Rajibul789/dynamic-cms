@@ -9,60 +9,29 @@ import type {
 } from "@/types";
 
 export interface BackendAdapter {
-  // ── Auth ──────────────────────────────────────────────────────────────
-  /**
-   * Authenticates an admin by email + password.
-   * Throws on invalid credentials or lockout.
-   */
+  // ── Auth ───────────────────────────────────────────────────────────────────
   login(email: string, password: string): Promise<AuthResult>;
-
-  /**
-   * Clears the server session / revokes Firebase ID token.
-   */
   logout(): Promise<void>;
-
-  /**
-   * Returns the currently authenticated AdminUser, or null if no session.
-   * In server mode reads the HttpOnly refresh token cookie.
-   * In Firebase mode reads the cached Firebase currentUser.
-   */
   getSession(): Promise<AdminUser | null>;
 
   /**
-   * Server mode only: exchanges a valid refresh token for a new access token.
-   * Firebase mode: re-issues Firebase ID token silently.
-   * Returns null when refresh token is expired — caller must redirect to login.
+   * Silently refreshes the session.
+   * Server mode: reads __refresh HttpOnly cookie — refreshToken param ignored.
+   * Firebase mode: calls getIdToken(true) then re-creates session cookie.
+   * Returns null when the refresh itself is expired/revoked — caller must redirect to login.
    */
-  refreshAccessToken(refreshToken: string): Promise<string | null>;
+  refreshAccessToken(
+    refreshToken: string
+  ): Promise<{ accessToken: string; sessionExpiresAt: number } | null>;
 
-  // ── Content CRUD ──────────────────────────────────────────────────────
-
-  /**
-   * Fetches all non-deleted documents in a collection.
-   * Filters deletedAt === null automatically.
-   */
+  // ── Content CRUD ───────────────────────────────────────────────────────────
   getAll(collection: string): Promise<ContentItem[]>;
-
-  /**
-   * Fetches a single document by ID. Throws if not found or soft-deleted.
-   */
   getById(collection: string, id: string): Promise<ContentItem>;
-
-  /**
-   * Creates a new document and writes an audit log entry.
-   * Returns the created document including server-assigned id + timestamps.
-   */
   create(
     collection: string,
     data: Partial<ContentItem>,
     adminId: string
   ): Promise<ContentItem>;
-
-  /**
-   * Updates an existing document and writes an audit log entry.
-   * Accepts a clientUpdatedAt for optimistic-lock conflict detection.
-   * Throws ConflictError when server's updatedAt is newer than clientUpdatedAt.
-   */
   update(
     collection: string,
     id: string,
@@ -70,70 +39,18 @@ export interface BackendAdapter {
     adminId: string,
     clientUpdatedAt?: string
   ): Promise<ContentItem>;
+  softDelete(collection: string, id: string, adminId: string): Promise<void>;
+  restore(collection: string, id: string, adminId: string): Promise<ContentItem>;
 
-  /**
-   * Soft-deletes a document by setting deletedAt = now().
-   * Writes an audit log entry with action="delete".
-   */
-  softDelete(
-    collection: string,
-    id: string,
-    adminId: string
-  ): Promise<void>;
-
-  /**
-   * Restores a soft-deleted document by clearing deletedAt.
-   * Throws if document was deleted more than 30 days ago.
-   */
-  restore(
-    collection: string,
-    id: string,
-    adminId: string
-  ): Promise<ContentItem>;
-
-  // ── Settings ──────────────────────────────────────────────────────────
-
-  /**
-   * Returns the singleton settings document.
-   * Creates it with safe defaults if it doesn't exist yet.
-   */
+  // ── Settings ───────────────────────────────────────────────────────────────
   getSettings(): Promise<ContentItem>;
+  updateSettings(data: Partial<ContentItem>, adminId: string): Promise<ContentItem>;
 
-  /**
-   * Upserts the singleton settings document.
-   */
-  updateSettings(
-    data: Partial<ContentItem>,
-    adminId: string
-  ): Promise<ContentItem>;
-
-  // ── Media ─────────────────────────────────────────────────────────────
-
-  /**
-   * Uploads a file and returns URL + metadata.
-   * Server mode: writes to disk + runs Sharp optimisation for images.
-   * Firebase mode: uploads to Firebase Storage.
-   * Throws on MIME type mismatch or size violation.
-   * If upload fails mid-stream, must NOT create a DB record.
-   */
-  uploadFile(
-    file: File,
-    path: string,
-    adminId: string
-  ): Promise<UploadResult>;
-
-  /**
-   * Deletes a file from storage by its storage path.
-   * Also soft-deletes the corresponding Media document.
-   */
+  // ── Media ──────────────────────────────────────────────────────────────────
+  uploadFile(file: File, path: string, adminId: string): Promise<UploadResult>;
   deleteFile(storagePath: string, mediaId: string, adminId: string): Promise<void>;
 
-  // ── Audit ─────────────────────────────────────────────────────────────
-
-  /**
-   * Writes an audit log entry. Called internally by create/update/softDelete.
-   * Exposed on the interface so the API proxy layer can also call it directly.
-   */
+  // ── Audit ──────────────────────────────────────────────────────────────────
   writeAuditLog(
     adminId: string,
     action: AuditAction,
@@ -143,27 +60,17 @@ export interface BackendAdapter {
     after: Record<string, unknown> | null
   ): Promise<void>;
 
-  // ── Dashboard ─────────────────────────────────────────────────────────
-
-  /**
-   * Returns aggregated stats: page counts, media count, last 5 audit entries.
-   */
+  // ── Dashboard ──────────────────────────────────────────────────────────────
   getDashboardStats(): Promise<DashboardStats>;
 
-  // ── Real-time / Polling ───────────────────────────────────────────────
-
-  /**
-   * Firebase mode: attaches an onSnapshot listener. Returns unsubscribe fn.
-   * Server mode: sets up a polling interval (default 30s). Returns clearInterval fn.
-   * The callback receives the full fresh dataset on every emission.
-   */
+  // ── Real-time / Polling ────────────────────────────────────────────────────
   subscribe(
     collection: string,
     callback: (data: ContentItem[]) => void
   ): Unsubscribe;
 }
 
-// ── Error types thrown by adapters ──────────────────────────────────────────
+// ── Typed errors ───────────────────────────────────────────────────────────────
 
 export class AdapterError extends Error {
   constructor(
@@ -184,6 +91,8 @@ export class NotFoundError extends AdapterError {
 }
 
 export class ConflictError extends AdapterError {
+  public serverUpdatedAt: string;
+  public modifiedBy: string;
   constructor(serverUpdatedAt: string, modifiedBy: string) {
     super(
       `Page was modified by another user at ${serverUpdatedAt}`,
@@ -194,8 +103,6 @@ export class ConflictError extends AdapterError {
     this.serverUpdatedAt = serverUpdatedAt;
     this.modifiedBy = modifiedBy;
   }
-  public serverUpdatedAt: string;
-  public modifiedBy: string;
 }
 
 export class AuthError extends AdapterError {
@@ -208,7 +115,7 @@ export class AuthError extends AdapterError {
 export class LockoutError extends AdapterError {
   constructor(public readonly lockedUntil: number) {
     super(
-      `Too many failed attempts. Account locked until ${new Date(lockedUntil).toISOString()}`,
+      `Too many failed attempts. Try again after ${new Date(lockedUntil).toISOString()}`,
       "ACCOUNT_LOCKED",
       429
     );
@@ -226,7 +133,7 @@ export class ValidationError extends AdapterError {
 export class MigrationWarningError extends AdapterError {
   constructor(fromMode: string, toMode: string) {
     super(
-      `Backend mode changed from ${fromMode} to ${toMode}. Data migration may be required. Acknowledge in Settings before proceeding.`,
+      `Backend mode changed from ${fromMode} to ${toMode}. Data migration may be required.`,
       "MIGRATION_WARNING",
       503
     );
