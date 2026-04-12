@@ -1,0 +1,152 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────
+// Admin users — passwords hashed with bcrypt
+// ─────────────────────────────────────────────
+model Admin {
+  id           String     @id @default(uuid())
+  email        String     @unique
+  passwordHash String
+  name         String
+  role         AdminRole  @default(editor)
+  createdAt    DateTime   @default(now())
+  lastLogin    DateTime?
+
+  // Relations
+  auditLogs    AuditLog[]
+  media        Media[]
+
+  @@map("admins")
+}
+
+enum AdminRole {
+  superadmin
+  editor
+}
+
+// ─────────────────────────────────────────────
+// Pages — sections stored as serialised JSON
+// ─────────────────────────────────────────────
+model Page {
+  id              String    @id @default(uuid())
+  slug            String    @unique
+  title           String
+  metaDescription String    @db.Text
+  sectionsJson    Json
+  isPublished     Boolean   @default(false)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  deletedAt       DateTime?
+
+  @@index([slug])
+  @@index([isPublished])
+  @@index([deletedAt])
+  @@map("pages")
+}
+
+// ─────────────────────────────────────────────
+// Media — file metadata; actual files on disk / CDN
+// ─────────────────────────────────────────────
+model Media {
+  id          String    @id @default(uuid())
+  filename    String
+  url         String    @db.Text
+  storagePath String
+  mimeType    String
+  sizeBytes   Int
+  uploadedBy  String
+
+  // Relation
+  uploader    Admin     @relation(fields: [uploadedBy], references: [id])
+
+  createdAt   DateTime  @default(now())
+  deletedAt   DateTime?
+
+  @@index([deletedAt])
+  @@map("media")
+}
+
+// ─────────────────────────────────────────────
+// Settings — singleton row (id=1 enforced in adapter)
+// ─────────────────────────────────────────────
+model Settings {
+  id              Int      @id @default(autoincrement())
+  siteName        String   @default("My Website")
+  logoUrl         String   @default("")
+  primaryColor    String   @default("#3B82F6")
+  socialLinksJson Json
+  contactEmail    String   @default("")
+  footerText      String   @default("") @db.Text
+  updatedAt       DateTime @updatedAt
+
+  @@map("settings")
+}
+
+// ─────────────────────────────────────────────
+// Audit Logs — immutable write record
+// ─────────────────────────────────────────────
+model AuditLog {
+  id          String   @id @default(uuid())
+  adminId     String
+  action      AuditAction
+  collection  String
+  documentId  String
+  beforeJson  Json?
+  afterJson   Json?
+  timestamp   DateTime @default(now())
+
+  // Relation
+  admin       Admin    @relation(fields: [adminId], references: [id])
+
+  @@index([adminId])
+  @@index([collection, documentId])
+  @@index([timestamp])
+  @@map("audit_logs")
+}
+
+enum AuditAction {
+  create
+  update
+  delete
+  restore
+  publish
+  unpublish
+}
+
+// ─────────────────────────────────────────────
+// Login Attempts — brute-force protection
+// ─────────────────────────────────────────────
+model LoginAttempt {
+  id          String    @id @default(uuid())
+  email       String
+  ipAddress   String
+  attemptedAt DateTime  @default(now())
+  success     Boolean   @default(false)
+
+  @@index([email, attemptedAt])
+  @@index([ipAddress, attemptedAt])
+  @@map("login_attempts")
+}
+
+// ─────────────────────────────────────────────
+// Refresh Tokens — server mode; rotated on every use
+// ─────────────────────────────────────────────
+model RefreshToken {
+  id          String    @id @default(uuid())
+  adminId     String
+  tokenHash   String    @unique   // bcrypt hash of the raw token
+  expiresAt   DateTime
+  createdAt   DateTime  @default(now())
+  revokedAt   DateTime?
+
+  @@index([adminId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
