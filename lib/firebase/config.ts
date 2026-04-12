@@ -9,9 +9,7 @@ import {
 } from "firebase/firestore";
 import { getStorage, type FirebaseStorage } from "firebase/storage";
 
-// ── Client-side Firebase config ───────────────────────────────────────────────
-// NEXT_PUBLIC_ vars are safe to expose — Firestore Security Rules (Part 5)
-// enforce access control; these keys are not secrets.
+// ── Client config ─────────────────────────────────────────────────────────────
 
 const clientConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY!,
@@ -23,8 +21,6 @@ const clientConfig = {
 };
 
 // ── App singleton ─────────────────────────────────────────────────────────────
-// Guard against double-initialisation caused by Next.js hot reload and
-// React Strict Mode double-invoking module-level code in development.
 
 let app: FirebaseApp;
 if (!getApps().length) {
@@ -34,25 +30,13 @@ if (!getApps().length) {
 }
 
 export const firebaseApp: FirebaseApp = app;
-
-// ── Auth ──────────────────────────────────────────────────────────────────────
-
 export const firebaseAuth: Auth = getAuth(app);
 
-// ── Firestore ─────────────────────────────────────────────────────────────────
-// `enableMultiTabIndexedDbPersistence` was deprecated in Firebase 9.8.0 and is
-// absent from the Firebase 10 modular API. The replacement is `initializeFirestore`
-// with a `persistentLocalCache` option, which must only run in the browser.
-//
-// On the server (SSR / API routes) we call `getFirestore` directly — no cache
-// needed there since every server render fetches fresh data.
+// ── Firestore (with offline persistence in browser) ───────────────────────────
 
 let _firestore: Firestore;
 
 if (typeof window !== "undefined") {
-  // Browser: enable multi-tab IndexedDB persistence.
-  // `initializeFirestore` must be called exactly once per app instance and
-  // BEFORE any `getFirestore(app)` calls, so we guard with the module singleton.
   try {
     _firestore = initializeFirestore(app, {
       localCache: persistentLocalCache({
@@ -60,12 +44,10 @@ if (typeof window !== "undefined") {
       }),
     });
   } catch {
-    // The app was already initialized (e.g., HMR re-execution).
-    // Fall back to the already-configured instance.
+    // Already initialised (HMR re-execution) — reuse existing instance.
     _firestore = getFirestore(app);
   }
 } else {
-  // Server / Edge: plain Firestore, no persistence.
   _firestore = getFirestore(app);
 }
 
@@ -76,43 +58,55 @@ export const firestore: Firestore = _firestore;
 export const firebaseStorage: FirebaseStorage = getStorage(app);
 
 // ── Admin SDK (server-side only) ──────────────────────────────────────────────
-// Dynamically imported so the firebase-admin bundle is NEVER included in any
-// client chunk. Always call this only from API routes or Server Components.
 
-let _adminFirestore: import("firebase-admin/firestore").Firestore | null = null;
+type AdminApp = import("firebase-admin/app").App;
+type AdminFirestore = import("firebase-admin/firestore").Firestore;
+type AdminAuth = import("firebase-admin/auth").Auth;
 
-export async function getAdminFirestore(): Promise
-  import("firebase-admin/firestore").Firestore
-> {
-  if (_adminFirestore) return _adminFirestore;
+let _adminApp: AdminApp | null = null;
+let _adminFirestore: AdminFirestore | null = null;
+let _adminAuth: AdminAuth | null = null;
+
+async function initAdminApp(): Promise<AdminApp> {
+  if (_adminApp) return _adminApp;
 
   const { initializeApp: initAdmin, getApps: getAdminApps, cert } =
     await import("firebase-admin/app");
+
+  const existing = getAdminApps();
+  if (existing.length > 0) {
+    _adminApp = existing[0]!;
+    return _adminApp;
+  }
+
+  _adminApp = initAdmin({
+    credential: cert({
+      projectId: process.env.FIREBASE_ADMIN_PROJECT_ID!,
+      clientEmail: process.env.FIREBASE_ADMIN_CLIENT_EMAIL!,
+      privateKey: process.env.FIREBASE_ADMIN_PRIVATE_KEY!.replace(/\\n/g, "\n"),
+    }),
+  });
+
+  return _adminApp;
+}
+
+export async function getAdminFirestore(): Promise<AdminFirestore> {
+  if (_adminFirestore) return _adminFirestore;
+  const adminApp = await initAdminApp();
   const { getFirestore: getAdminDb } = await import("firebase-admin/firestore");
-
-  const existingApps = getAdminApps();
-  const adminApp =
-    existingApps.length > 0
-      ? existingApps[0]!
-      : initAdmin({
-          credential: cert({
-            projectId: process.env.FIREBASE_ADMIN_PROJECT_ID!,
-            clientEmail: process.env.FIREBASE_ADMIN_CLIENT_EMAIL!,
-            // Some CI/CD environments escape newlines in private keys.
-            privateKey: process.env.FIREBASE_ADMIN_PRIVATE_KEY!.replace(
-              /\\n/g,
-              "\n"
-            ),
-          }),
-        });
-
   _adminFirestore = getAdminDb(adminApp);
   return _adminFirestore;
 }
 
-// ── Collection name constants ─────────────────────────────────────────────────
-// Centralised here so a typo in a collection name is a compile-time error,
-// not a silent runtime miss.
+export async function getAdminAuth(): Promise<AdminAuth> {
+  if (_adminAuth) return _adminAuth;
+  await initAdminApp(); // ensures the app is initialised before getAuth()
+  const { getAuth: getAdminAuthFn } = await import("firebase-admin/auth");
+  _adminAuth = getAdminAuthFn();
+  return _adminAuth;
+}
+
+// ── Collection constants ──────────────────────────────────────────────────────
 
 export const COLLECTIONS = {
   ADMINS: "admins",
