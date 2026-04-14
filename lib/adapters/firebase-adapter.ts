@@ -66,45 +66,60 @@ function sanitizeSections(sections: Section[]): Section[] {
     if (s.type !== "custom") return s;
     const sanitized = DOMPurify.sanitize(s.html, {
       ALLOWED_TAGS: [
-        "p","br","strong","em","u","h1","h2","h3","h4","h5","h6",
-        "ul","ol","li","a","img","table","thead","tbody","tr","th","td",
-        "blockquote","code","pre","hr","div","span",
+        "p", "br", "strong", "em", "u",
+        "h1", "h2", "h3", "h4", "h5", "h6",
+        "ul", "ol", "li", "a", "img",
+        "table", "thead", "tbody", "tr", "th", "td",
+        "blockquote", "code", "pre", "hr", "div", "span",
       ],
-      ALLOWED_ATTR: ["href","src","alt","class","id","style","target","rel"],
+      ALLOWED_ATTR: ["href", "src", "alt", "class", "id", "style", "target", "rel"],
     });
     return { ...s, html: sanitized };
   });
 }
 
-// ── Firebase Adapter ──────────────────────────────────────────────────────────
+// ── Adapter ───────────────────────────────────────────────────────────────────
 
 export class FirebaseAdapter implements BackendAdapter {
 
   // ── AUTH ────────────────────────────────────────────────────────────────────
 
   async login(email: string, password: string): Promise<AuthResult> {
-    const { loginRateLimiter, getLockoutMs } = await import("@/lib/auth/rate-limiter");
-    const ip = "client"; // client-side; rate-limit is enforced by the session API
+    // FIX (Issue #3): The original code had:
+    //   const { loginRateLimiter, getLockoutMs } = await import("@/lib/auth/rate-limiter");
+    // rate-limiter-flexible uses Node.js APIs (process, timers) that do not exist
+    // in the browser. This dynamic import crashed the login flow with a ReferenceError.
+    // The imported values were also never used — the lockout check is handled
+    // correctly via the server-side /api/auth/lockout-status fetch below.
 
+    // 1. Pre-check IP-based lockout status via server endpoint
     try {
-      const lockoutRes = await fetch("/api/auth/lockout-status").then((r) => r.json()) as {
-        locked: boolean; lockedUntil?: number;
-      };
-      if (lockoutRes.locked && lockoutRes.lockedUntil) {
-        throw new LockoutError(lockoutRes.lockedUntil);
+      const lockoutData = await fetch("/api/auth/lockout-status").then(
+        (r) => r.json()
+      ) as { locked: boolean; lockedUntil?: number };
+
+      if (lockoutData.locked && lockoutData.lockedUntil) {
+        throw new LockoutError(lockoutData.lockedUntil);
       }
     } catch (err) {
       if (err instanceof LockoutError) throw err;
+      // Non-critical: proceed with login even if the pre-check fails
     }
 
+    // 2. Firebase client-side authentication
     const { signInWithEmailAndPassword } = await import("firebase/auth");
     const { firebaseAuth } = await import("@/lib/firebase/config");
 
     let userCredential: import("firebase/auth").UserCredential;
 
     try {
-      userCredential = await signInWithEmailAndPassword(firebaseAuth, email, password);
+      userCredential = await signInWithEmailAndPassword(
+        firebaseAuth,
+        email,
+        password
+      );
     } catch (firebaseError: unknown) {
+      // Record failed attempt against the server-side IP rate limiter
       fetch("/api/auth/record-attempt", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -121,14 +136,20 @@ export class FirebaseAdapter implements BackendAdapter {
         throw new AuthError("Invalid email or password.");
       }
       if (code === "auth/too-many-requests") {
-        throw new AuthError("Account temporarily locked by the auth provider. Try again later.");
+        throw new AuthError(
+          "Account temporarily locked by the auth provider. Try again later."
+        );
       }
-      throw new AuthError((firebaseError as Error).message ?? "Authentication failed.");
+      throw new AuthError(
+        (firebaseError as Error).message ?? "Authentication failed."
+      );
     }
 
+    // 3. Obtain Firebase ID token
     const idToken = await userCredential.user.getIdToken();
     const firebaseRefreshToken = userCredential.user.refreshToken;
 
+    // 4. Exchange ID token for a server-issued session cookie
     const sessionRes = await fetch("/api/auth/session", {
       method: "POST",
       credentials: "include",
@@ -136,10 +157,12 @@ export class FirebaseAdapter implements BackendAdapter {
       body: JSON.stringify({ idToken }),
     });
 
-    const sessionData = await sessionRes.json() as {
+    const sessionData = (await sessionRes.json()) as {
       ok: boolean;
       data?: { user: AdminUser; accessToken: string; sessionExpiresAt: number };
-      error?: string; code?: string; lockedUntil?: number;
+      error?: string;
+      code?: string;
+      lockedUntil?: number;
     };
 
     if (!sessionData.ok) {
@@ -151,8 +174,8 @@ export class FirebaseAdapter implements BackendAdapter {
 
     return {
       user: sessionData.data!.user,
-      accessToken: idToken,
-      refreshToken: firebaseRefreshToken,
+      accessToken: idToken,              // used by Firestore SDK for direct calls
+      refreshToken: firebaseRefreshToken, // Firebase's own refresh token
       sessionExpiresAt: sessionData.data!.sessionExpiresAt,
     };
   }
@@ -160,6 +183,7 @@ export class FirebaseAdapter implements BackendAdapter {
   async logout(): Promise<void> {
     const { signOut } = await import("firebase/auth");
     const { firebaseAuth } = await import("@/lib/firebase/config");
+
     await Promise.allSettled([
       signOut(firebaseAuth),
       fetch("/api/auth/logout", { method: "POST", credentials: "include" }),
@@ -171,32 +195,46 @@ export class FirebaseAdapter implements BackendAdapter {
     if (!firebaseAuth.currentUser) return null;
     try {
       const res = await fetch("/api/auth/me", { credentials: "include" });
-      const data = await res.json() as { ok: boolean; data?: { user: AdminUser } };
+      const data = (await res.json()) as {
+        ok: boolean;
+        data?: { user: AdminUser };
+      };
       return data.ok ? (data.data?.user ?? null) : null;
     } catch {
       return null;
     }
   }
 
-  async refreshAccessToken(_token: string): Promise<{ accessToken: string; sessionExpiresAt: number } | null> {
+  async refreshAccessToken(
+    _token: string
+  ): Promise<{ accessToken: string; sessionExpiresAt: number } | null> {
     const { firebaseAuth } = await import("@/lib/firebase/config");
     const { getIdToken } = await import("firebase/auth");
+
     const currentUser = firebaseAuth.currentUser;
     if (!currentUser) return null;
+
     try {
       const newIdToken = await getIdToken(currentUser, true);
+
       const res = await fetch("/api/auth/session", {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ idToken: newIdToken }),
       });
-      const data = await res.json() as {
+
+      const data = (await res.json()) as {
         ok: boolean;
         data?: { sessionExpiresAt: number };
       };
+
       if (!data.ok) return null;
-      return { accessToken: newIdToken, sessionExpiresAt: data.data!.sessionExpiresAt };
+
+      return {
+        accessToken: newIdToken,
+        sessionExpiresAt: data.data!.sessionExpiresAt,
+      };
     } catch {
       return null;
     }
@@ -246,7 +284,6 @@ export class FirebaseAdapter implements BackendAdapter {
       }
     }
 
-    // Sanitize custom sections
     let processedData = { ...data };
     if (
       collectionName === COLLECTIONS.PAGES &&
@@ -290,10 +327,14 @@ export class FirebaseAdapter implements BackendAdapter {
     const existing = snap.data();
 
     // Optimistic concurrency check
-    if (clientUpdatedAt && existing["updatedAt"] && existing["updatedAt"] !== clientUpdatedAt) {
+    if (
+      clientUpdatedAt &&
+      existing["updatedAt"] &&
+      existing["updatedAt"] !== clientUpdatedAt
+    ) {
       throw new ConflictError(
         existing["updatedAt"] as string,
-        existing["lastModifiedBy"] as string ?? "another user"
+        (existing["lastModifiedBy"] as string) ?? "another user"
       );
     }
 
@@ -301,7 +342,7 @@ export class FirebaseAdapter implements BackendAdapter {
     if (collectionName === COLLECTIONS.PAGES) {
       const newSlug = (data as Partial<Page>).slug;
       if (newSlug && newSlug !== existing["slug"]) {
-        const existing2 = await getDocs(
+        const conflictSnap = await getDocs(
           query(
             collection(firestore, COLLECTIONS.PAGES),
             where("slug", "==", newSlug),
@@ -309,13 +350,12 @@ export class FirebaseAdapter implements BackendAdapter {
             limit(1)
           )
         );
-        if (!existing2.empty && existing2.docs[0]!.id !== id) {
+        if (!conflictSnap.empty && conflictSnap.docs[0]!.id !== id) {
           throw new ValidationError(`Slug "${newSlug}" is already in use.`);
         }
       }
     }
 
-    // Sanitize custom sections
     let processedData = { ...data };
     if (
       collectionName === COLLECTIONS.PAGES &&
@@ -327,16 +367,39 @@ export class FirebaseAdapter implements BackendAdapter {
     }
 
     const timestamp = now();
-    const updates = { ...processedData, updatedAt: timestamp, lastModifiedBy: adminId };
+    const updates = {
+      ...processedData,
+      updatedAt: timestamp,
+      lastModifiedBy: adminId,
+    };
 
     await updateDoc(docRef, updates);
-    await this.writeAuditLog(adminId, "update", collectionName, id, existing as Record<string, unknown>, updates as Record<string, unknown>);
 
-    const updated = { ...existing, ...updates, id } as ContentItem;
-    return updated;
+    const auditAction =
+      (data as Partial<Page>).isPublished !== undefined &&
+      (data as Partial<Page>).isPublished !== existing["isPublished"]
+        ? (data as Partial<Page>).isPublished
+          ? "publish"
+          : "unpublish"
+        : "update";
+
+    await this.writeAuditLog(
+      adminId,
+      auditAction,
+      collectionName,
+      id,
+      existing as Record<string, unknown>,
+      updates as Record<string, unknown>
+    );
+
+    return { ...existing, ...updates, id } as ContentItem;
   }
 
-  async softDelete(collectionName: string, id: string, adminId: string): Promise<void> {
+  async softDelete(
+    collectionName: string,
+    id: string,
+    adminId: string
+  ): Promise<void> {
     const docRef = doc(firestore, collectionName, id);
     const snap = await getDoc(docRef);
 
@@ -346,10 +409,21 @@ export class FirebaseAdapter implements BackendAdapter {
 
     const timestamp = now();
     await updateDoc(docRef, { deletedAt: timestamp, updatedAt: timestamp });
-    await this.writeAuditLog(adminId, "delete", collectionName, id, snap.data() as Record<string, unknown>, null);
+    await this.writeAuditLog(
+      adminId,
+      "delete",
+      collectionName,
+      id,
+      snap.data() as Record<string, unknown>,
+      null
+    );
   }
 
-  async restore(collectionName: string, id: string, adminId: string): Promise<ContentItem> {
+  async restore(
+    collectionName: string,
+    id: string,
+    adminId: string
+  ): Promise<ContentItem> {
     const docRef = doc(firestore, collectionName, id);
     const snap = await getDoc(docRef);
 
@@ -360,16 +434,24 @@ export class FirebaseAdapter implements BackendAdapter {
       throw new ValidationError("Document is not deleted.");
     }
 
-    // Enforce 30-day restore window
     const deletedAt = new Date(data["deletedAt"] as string).getTime();
     const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
     if (Date.now() - deletedAt > thirtyDaysMs) {
-      throw new ValidationError("Document cannot be restored — it was deleted more than 30 days ago.");
+      throw new ValidationError(
+        "Document cannot be restored — it was deleted more than 30 days ago."
+      );
     }
 
     const timestamp = now();
     await updateDoc(docRef, { deletedAt: null, updatedAt: timestamp });
-    await this.writeAuditLog(adminId, "restore", collectionName, id, data as Record<string, unknown>, { ...data, deletedAt: null });
+    await this.writeAuditLog(
+      adminId,
+      "restore",
+      collectionName,
+      id,
+      data as Record<string, unknown>,
+      { ...data, deletedAt: null }
+    );
 
     return { ...data, id, deletedAt: null } as ContentItem;
   }
@@ -397,14 +479,25 @@ export class FirebaseAdapter implements BackendAdapter {
     return snap.data() as ContentItem;
   }
 
-  async updateSettings(data: Partial<ContentItem>, adminId: string): Promise<ContentItem> {
+  async updateSettings(
+    data: Partial<ContentItem>,
+    adminId: string
+  ): Promise<ContentItem> {
     const docRef = doc(firestore, COLLECTIONS.SETTINGS, "global");
     const existing = await getDoc(docRef);
     const before = existing.exists() ? existing.data() : null;
 
     const updated = { ...data, updatedAt: now() };
     await setDoc(docRef, updated, { merge: true });
-    await this.writeAuditLog(adminId, "update", COLLECTIONS.SETTINGS, "global", before as Record<string, unknown> | null, updated as Record<string, unknown>);
+
+    await this.writeAuditLog(
+      adminId,
+      "update",
+      COLLECTIONS.SETTINGS,
+      "global",
+      before as Record<string, unknown> | null,
+      updated as Record<string, unknown>
+    );
 
     const fresh = await getDoc(docRef);
     return fresh.data() as ContentItem;
@@ -412,7 +505,11 @@ export class FirebaseAdapter implements BackendAdapter {
 
   // ── MEDIA ─────────────────────────────────────────────────────────────────────
 
-  async uploadFile(file: File, path: string, adminId: string): Promise<UploadResult> {
+  async uploadFile(
+    file: File,
+    path: string,
+    adminId: string
+  ): Promise<UploadResult> {
     if (file.size > 5 * 1024 * 1024) {
       throw new ValidationError("File must be under 5 MB.");
     }
@@ -426,15 +523,20 @@ export class FirebaseAdapter implements BackendAdapter {
 
     let uploadResult: import("firebase/storage").UploadResult;
     try {
-      uploadResult = await uploadBytes(storageRef, file, { contentType: file.type });
+      uploadResult = await uploadBytes(storageRef, file, {
+        contentType: file.type,
+      });
     } catch {
-      throw new AdapterError("File upload to storage failed.", "UPLOAD_ERROR", 500);
+      throw new AdapterError(
+        "File upload to storage failed.",
+        "UPLOAD_ERROR",
+        500
+      );
     }
 
     const url = await getDownloadURL(uploadResult.ref);
     const storagePath = uploadResult.ref.fullPath;
 
-    // Create media document — clean up storage if this fails
     const docRef = doc(collection(firestore, COLLECTIONS.MEDIA));
     const id = docRef.id;
     const mediaDoc: MediaItem = {
@@ -452,32 +554,55 @@ export class FirebaseAdapter implements BackendAdapter {
     try {
       await setDoc(docRef, mediaDoc);
     } catch {
-      // Partial failure — delete the uploaded file to prevent orphans
+      // Partial failure — remove the orphaned storage file
       await deleteObject(storageRef).catch(() => {});
       throw new AdapterError("Failed to save media record.", "DB_ERROR", 500);
     }
 
-    await this.writeAuditLog(adminId, "create", COLLECTIONS.MEDIA, id, null, mediaDoc as unknown as Record<string, unknown>);
+    await this.writeAuditLog(
+      adminId,
+      "create",
+      COLLECTIONS.MEDIA,
+      id,
+      null,
+      mediaDoc as unknown as Record<string, unknown>
+    );
 
-    return { url, storagePath, filename: file.name, mimeType: file.type, sizeBytes: file.size };
+    return {
+      url,
+      storagePath,
+      filename: file.name,
+      mimeType: file.type,
+      sizeBytes: file.size,
+    };
   }
 
-  async deleteFile(storagePath: string, mediaId: string, adminId: string): Promise<void> {
-    // Soft-delete the DB record first
+  async deleteFile(
+    storagePath: string,
+    mediaId: string,
+    adminId: string
+  ): Promise<void> {
     const docRef = doc(firestore, COLLECTIONS.MEDIA, mediaId);
     const snap = await getDoc(docRef);
     if (!snap.exists()) throw new NotFoundError(COLLECTIONS.MEDIA, mediaId);
 
     const timestamp = now();
     await updateDoc(docRef, { deletedAt: timestamp, updatedAt: timestamp });
-    await this.writeAuditLog(adminId, "delete", COLLECTIONS.MEDIA, mediaId, snap.data() as Record<string, unknown>, null);
 
-    // Then delete from storage (best-effort — don't fail if already gone)
+    await this.writeAuditLog(
+      adminId,
+      "delete",
+      COLLECTIONS.MEDIA,
+      mediaId,
+      snap.data() as Record<string, unknown>,
+      null
+    );
+
     try {
       const storageRef = ref(firebaseStorage, storagePath);
       await deleteObject(storageRef);
     } catch {
-      // Non-fatal: file may already be deleted or path may have changed
+      // Non-fatal: file may already be deleted
     }
   }
 
@@ -509,10 +634,32 @@ export class FirebaseAdapter implements BackendAdapter {
 
   async getDashboardStats(): Promise<DashboardStats> {
     const [pagesSnap, publishedSnap, mediaSnap, logsSnap] = await Promise.all([
-      getDocs(query(collection(firestore, COLLECTIONS.PAGES), where("deletedAt", "==", null))),
-      getDocs(query(collection(firestore, COLLECTIONS.PAGES), where("deletedAt", "==", null), where("isPublished", "==", true))),
-      getDocs(query(collection(firestore, COLLECTIONS.MEDIA), where("deletedAt", "==", null))),
-      getDocs(query(collection(firestore, COLLECTIONS.AUDIT_LOGS), orderBy("timestamp", "desc"), limit(5))),
+      getDocs(
+        query(
+          collection(firestore, COLLECTIONS.PAGES),
+          where("deletedAt", "==", null)
+        )
+      ),
+      getDocs(
+        query(
+          collection(firestore, COLLECTIONS.PAGES),
+          where("deletedAt", "==", null),
+          where("isPublished", "==", true)
+        )
+      ),
+      getDocs(
+        query(
+          collection(firestore, COLLECTIONS.MEDIA),
+          where("deletedAt", "==", null)
+        )
+      ),
+      getDocs(
+        query(
+          collection(firestore, COLLECTIONS.AUDIT_LOGS),
+          orderBy("timestamp", "desc"),
+          limit(5)
+        )
+      ),
     ]);
 
     const recentActivity: AuditLog[] = logsSnap.docs.map(
@@ -540,7 +687,9 @@ export class FirebaseAdapter implements BackendAdapter {
     );
 
     const unsub: FirestoreUnsubscribe = onSnapshot(q, (snap) => {
-      const items = snap.docs.map((d) => ({ ...d.data(), id: d.id }) as ContentItem);
+      const items = snap.docs.map(
+        (d) => ({ ...d.data(), id: d.id }) as ContentItem
+      );
       callback(items);
     });
 
