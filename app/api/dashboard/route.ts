@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma/client";
 import { requireAuth, requireServerMode, ok } from "@/lib/api-helpers";
 import type { AuditLog, DashboardStats } from "@/types";
 
@@ -10,15 +9,18 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const { error } = await requireAuth(request);
   if (error) return error;
 
-  const [totalPages, publishedPages, mediaCount, recentLogs] = await Promise.all([
-    prisma.page.count({ where: { deletedAt: null } }),
-    prisma.page.count({ where: { deletedAt: null, isPublished: true } }),
-    prisma.media.count({ where: { deletedAt: null } }),
-    prisma.auditLog.findMany({
-      orderBy: { timestamp: "desc" },
-      take: 5,
-    }),
-  ]);
+  const { prisma } = await import("@/lib/prisma/client");
+
+  const [totalPages, publishedPages, mediaCount, recentLogs] =
+    await Promise.all([
+      prisma.page.count({ where: { deletedAt: null } }),
+      prisma.page.count({ where: { deletedAt: null, isPublished: true } }),
+      prisma.media.count({ where: { deletedAt: null } }),
+      prisma.auditLog.findMany({
+        orderBy: { timestamp: "desc" },
+        take: 5,
+      }),
+    ]);
 
   const recentActivity: AuditLog[] = recentLogs.map((l) => ({
     id: l.id,
@@ -31,6 +33,12 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     timestamp: l.timestamp.toISOString(),
   }));
 
-  const stats: DashboardStats = { totalPages, publishedPages, mediaCount, recentActivity };
+  const stats: DashboardStats = {
+    totalPages,
+    publishedPages,
+    mediaCount,
+    recentActivity,
+  };
+
   return ok(stats);
 }
