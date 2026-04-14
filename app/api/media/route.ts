@@ -1,11 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { writeFile, mkdir } from "fs/promises";
 import { join } from "path";
-import { prisma } from "@/lib/prisma/client";
-import { requireAuth, requireServerMode, ok, fail } from "@/lib/api-helpers";
+import { requireAuth, requireServerMode, ok, fail, writeAuditLog } from "@/lib/api-helpers";
 import { validateMimeType } from "@/lib/mime-validator";
 import { optimizeFile } from "@/lib/image-optimizer";
-import { writeAuditLog } from "@/app/api/pages/route";
 import { v4 as uuidv4 } from "uuid";
 import type { MediaItem } from "@/types";
 
@@ -15,6 +13,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
   const { error } = await requireAuth(request);
   if (error) return error;
+
+  const { prisma } = await import("@/lib/prisma/client");
 
   const media = await prisma.media.findMany({
     where: { deletedAt: null },
@@ -56,16 +56,23 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return fail("A file field is required.", "VALIDATION_ERROR", 422);
   }
 
-  // Size limit
-  const MAX_BYTES = parseInt(process.env.MAX_FILE_SIZE_BYTES ?? "5242880", 10);
+  // Size limit check
+  const MAX_BYTES = parseInt(
+    process.env.MAX_FILE_SIZE_BYTES ?? "5242880",
+    10
+  );
   if (file.size > MAX_BYTES) {
-    return fail(`File exceeds the ${Math.round(MAX_BYTES / 1024 / 1024)} MB limit.`, "FILE_TOO_LARGE", 413);
+    return fail(
+      `File exceeds the ${Math.round(MAX_BYTES / 1024 / 1024)} MB limit.`,
+      "FILE_TOO_LARGE",
+      413
+    );
   }
 
-  // Read file bytes
+  // Read raw bytes
   const rawBuffer = Buffer.from(await file.arrayBuffer());
 
-  // Server-side MIME detection (ignores client Content-Type)
+  // Server-side MIME detection — ignores the client-supplied Content-Type
   let detectedMime: string;
   try {
     detectedMime = validateMimeType(rawBuffer);
@@ -73,7 +80,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return fail((mimeErr as Error).message, "INVALID_MIME", 422);
   }
 
-  // Optimise (resize + WebP conversion for raster images)
+  // Optimise raster images; SVG and PDF pass through unchanged
   let optimized: Awaited<ReturnType<typeof optimizeFile>>;
   try {
     optimized = await optimizeFile(rawBuffer, detectedMime);
@@ -82,7 +89,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
 
   // Build storage path
-  const uploadDir = process.env.UPLOAD_DIR ?? "./public/uploads";
   const year = new Date().getFullYear();
   const month = String(new Date().getMonth() + 1).padStart(2, "0");
   const id = uuidv4();
@@ -91,7 +97,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const absDir = join(process.cwd(), "public", "uploads", String(year), month);
   const absPath = join(absDir, filename);
 
-  // Write to disk
   try {
     await mkdir(absDir, { recursive: true });
     await writeFile(absPath, optimized.buffer);
@@ -102,7 +107,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
   const url = `${appUrl}${relPath}`;
 
-  // Create DB record — clean up file if this fails
+  const { prisma } = await import("@/lib/prisma/client");
+
+  // Create DB record — clean up the written file if this fails to prevent orphans
   let media: Awaited<ReturnType<typeof prisma.media.create>>;
   try {
     media = await prisma.media.create({
@@ -117,13 +124,19 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       },
     });
   } catch {
-    // Partial failure — delete the written file to prevent orphans
     const { unlink } = await import("fs/promises");
     await unlink(absPath).catch(() => {});
     return fail("Failed to save media record.", "DB_ERROR", 500);
   }
 
-  await writeAuditLog(admin!.sub, "create", "media", media.id, null, media);
+  await writeAuditLog({
+    adminId: admin!.sub,
+    action: "create",
+    collection: "media",
+    documentId: media.id,
+    before: null,
+    after: media,
+  });
 
   const result: MediaItem = {
     id: media.id,
