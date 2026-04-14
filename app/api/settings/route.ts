@@ -1,8 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma/client";
-import { requireAuth, requireServerMode, ok, fail } from "@/lib/api-helpers";
+import { requireAuth, requireServerMode, ok, fail, writeAuditLog } from "@/lib/api-helpers";
 import { SettingsSchema } from "@/lib/validators/schemas";
-import { writeAuditLog } from "@/app/api/pages/route";
 import type { SiteSettings } from "@/types";
 
 const DEFAULT_SETTINGS = {
@@ -15,11 +13,20 @@ const DEFAULT_SETTINGS = {
 };
 
 function mapSettings(s: {
-  siteName: string; logoUrl: string; primaryColor: string;
-  socialLinksJson: unknown; contactEmail: string; footerText: string;
+  siteName: string;
+  logoUrl: string;
+  primaryColor: string;
+  socialLinksJson: unknown;
+  contactEmail: string;
+  footerText: string;
   updatedAt: Date;
 }): SiteSettings {
-  const social = (s.socialLinksJson as { facebook?: string; twitter?: string; instagram?: string }) ?? {};
+  const social =
+    (s.socialLinksJson as {
+      facebook?: string;
+      twitter?: string;
+      instagram?: string;
+    }) ?? {};
   return {
     siteName: s.siteName,
     logoUrl: s.logoUrl,
@@ -41,6 +48,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
   const { error } = await requireAuth(request);
   if (error) return error;
+
+  const { prisma } = await import("@/lib/prisma/client");
 
   let settings = await prisma.settings.findUnique({ where: { id: 1 } });
 
@@ -67,8 +76,14 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
 
   const parsed = SettingsSchema.safeParse(body);
   if (!parsed.success) {
-    return fail(parsed.error.errors[0]?.message ?? "Validation failed.", "VALIDATION_ERROR", 422);
+    return fail(
+      parsed.error.errors[0]?.message ?? "Validation failed.",
+      "VALIDATION_ERROR",
+      422
+    );
   }
+
+  const { prisma } = await import("@/lib/prisma/client");
 
   const before = await prisma.settings.findUnique({ where: { id: 1 } });
 
@@ -76,8 +91,12 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
     where: { id: 1 },
     create: {
       ...DEFAULT_SETTINGS,
-      ...parsed.data,
+      siteName: parsed.data.siteName,
+      logoUrl: parsed.data.logoUrl,
+      primaryColor: parsed.data.primaryColor,
       socialLinksJson: parsed.data.socialLinks,
+      contactEmail: parsed.data.contactEmail,
+      footerText: parsed.data.footerText,
     },
     update: {
       siteName: parsed.data.siteName,
@@ -89,7 +108,14 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
     },
   });
 
-  await writeAuditLog(admin!.sub, "update", "settings", "1", before, updated);
+  await writeAuditLog({
+    adminId: admin!.sub,
+    action: "update",
+    collection: "settings",
+    documentId: "1",
+    before,
+    after: updated,
+  });
 
   return ok(mapSettings(updated));
 }
