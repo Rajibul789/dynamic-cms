@@ -1,17 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma/client";
-import { requireAuth, requireServerMode, ok, fail } from "@/lib/api-helpers";
-import { writeAuditLog } from "../../route";
-import type { Page, Section } from "@/types";
+import { requireAuth, requireServerMode, ok, fail, writeAuditLog } from "@/lib/api-helpers";
+import { mapPage } from "@/app/api/pages/route";
 
 type Params = { params: { id: string } };
 
-export async function POST(request: NextRequest, { params }: Params): Promise<NextResponse> {
+export async function POST(
+  request: NextRequest,
+  { params }: Params
+): Promise<NextResponse> {
   const modeErr = requireServerMode();
   if (modeErr) return modeErr;
 
   const { admin, error } = await requireAuth(request);
   if (error) return error;
+
+  const { prisma } = await import("@/lib/prisma/client");
 
   const page = await prisma.page.findUnique({ where: { id: params.id } });
 
@@ -32,17 +35,14 @@ export async function POST(request: NextRequest, { params }: Params): Promise<Ne
     data: { deletedAt: null },
   });
 
-  await writeAuditLog(admin!.sub, "restore", "pages", params.id, page, restored);
-
-  return ok<Page>({
-    id: restored.id,
-    slug: restored.slug,
-    title: restored.title,
-    metaDescription: restored.metaDescription,
-    sections: (restored.sectionsJson as Section[]) ?? [],
-    isPublished: restored.isPublished,
-    createdAt: restored.createdAt.toISOString(),
-    updatedAt: restored.updatedAt.toISOString(),
-    deletedAt: null,
+  await writeAuditLog({
+    adminId: admin!.sub,
+    action: "restore",
+    collection: "pages",
+    documentId: params.id,
+    before: page,
+    after: restored,
   });
+
+  return ok(mapPage(restored));
 }
