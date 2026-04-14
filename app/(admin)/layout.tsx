@@ -1,17 +1,17 @@
 import { AdminSessionProvider } from "@/components/admin/AdminSessionProvider";
+import { AdminSidebar } from "@/components/admin/AdminSidebar";
+import { ToastContainer } from "@/components/shared/Toast";
 
-export default function AdminLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export default function AdminLayout({ children }: { children: React.ReactNode }) {
   return (
     <AdminSessionProvider>
-      {/*
-        Admin chrome (sidebar, topbar) is injected in Part 3.
-        For Part 2, the layout only enforces session validity.
-      */}
-      <div className="min-h-screen bg-surface-100">{children}</div>
+      <div className="flex min-h-screen">
+        <AdminSidebar />
+        <main className="admin-main flex-1 overflow-y-auto">
+          {children}
+        </main>
+      </div>
+      <ToastContainer />
     </AdminSessionProvider>
   );
 }
