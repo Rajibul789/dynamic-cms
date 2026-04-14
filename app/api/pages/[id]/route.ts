@@ -1,9 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma/client";
-import { requireAuth, requireServerMode, ok, fail, parsePrismaError } from "@/lib/api-helpers";
+import {
+  requireAuth,
+  requireServerMode,
+  ok,
+  fail,
+  parsePrismaError,
+  sanitizeSections,
+  writeAuditLog,
+} from "@/lib/api-helpers";
+import { mapPage } from "@/app/api/pages/route";
 import { PageUpdateSchema } from "@/lib/validators/schemas";
-import type { Page, Section } from "@/types";
-import { sanitizeSections, writeAuditLog } from "../route";
+import type { Section } from "@/types";
 
 type Params = { params: { id: string } };
 
@@ -14,6 +21,8 @@ export async function GET(request: NextRequest, { params }: Params): Promise<Nex
   const { error } = await requireAuth(request);
   if (error) return error;
 
+  const { prisma } = await import("@/lib/prisma/client");
+
   const page = await prisma.page.findFirst({
     where: { id: params.id, deletedAt: null },
   });
@@ -23,7 +32,10 @@ export async function GET(request: NextRequest, { params }: Params): Promise<Nex
   return ok(mapPage(page));
 }
 
-export async function PATCH(request: NextRequest, { params }: Params): Promise<NextResponse> {
+export async function PATCH(
+  request: NextRequest,
+  { params }: Params
+): Promise<NextResponse> {
   const modeErr = requireServerMode();
   if (modeErr) return modeErr;
 
@@ -39,13 +51,22 @@ export async function PATCH(request: NextRequest, { params }: Params): Promise<N
 
   const parsed = PageUpdateSchema.safeParse(body);
   if (!parsed.success) {
-    return fail(parsed.error.errors[0]?.message ?? "Validation failed.", "VALIDATION_ERROR", 422);
+    return fail(
+      parsed.error.errors[0]?.message ?? "Validation failed.",
+      "VALIDATION_ERROR",
+      422
+    );
   }
 
-  const current = await prisma.page.findFirst({ where: { id: params.id, deletedAt: null } });
+  const { prisma } = await import("@/lib/prisma/client");
+
+  const current = await prisma.page.findFirst({
+    where: { id: params.id, deletedAt: null },
+  });
   if (!current) return fail("Page not found.", "NOT_FOUND", 404);
 
-  // Optimistic concurrency check
+  // Optimistic concurrency check — clientUpdatedAt is read from raw body
+  // (not parsed.data) because the Zod schema strips unknown fields.
   const clientUpdatedAt = (body as Record<string, unknown>)["clientUpdatedAt"];
   if (clientUpdatedAt && typeof clientUpdatedAt === "string") {
     const serverUpdatedAt = current.updatedAt.toISOString();
@@ -63,44 +84,60 @@ export async function PATCH(request: NextRequest, { params }: Params): Promise<N
     }
   }
 
-  // Slug uniqueness if slug is changing
-  const { clientUpdatedAt: _ignored, sections: rawSections, ...updateFields } = parsed.data as Record<string, unknown>;
+  // Destructure fields cleanly — sections handled separately for sanitization.
+  const { sections: rawSections, ...restFields } = parsed.data;
 
-  if (updateFields["slug"] && updateFields["slug"] !== current.slug) {
+  // Slug uniqueness check (only when the slug is actually changing)
+  if (restFields.slug && restFields.slug !== current.slug) {
     const slugConflict = await prisma.page.findFirst({
-      where: { slug: updateFields["slug"] as string, deletedAt: null, NOT: { id: params.id } },
+      where: {
+        slug: restFields.slug,
+        deletedAt: null,
+        NOT: { id: params.id },
+      },
     });
     if (slugConflict) {
-      return fail(`Slug "${updateFields["slug"]}" is already in use.`, "DUPLICATE", 409);
+      return fail(`Slug "${restFields.slug}" is already in use.`, "DUPLICATE", 409);
     }
   }
 
-  const sections = rawSections
-    ? sanitizeSections(rawSections as Section[])
-    : undefined;
+  const sections =
+    rawSections !== undefined
+      ? sanitizeSections(rawSections as Section[])
+      : undefined;
 
   try {
     const updated = await prisma.page.update({
       where: { id: params.id },
       data: {
-        ...(updateFields["title"] !== undefined && { title: updateFields["title"] as string }),
-        ...(updateFields["slug"] !== undefined && { slug: updateFields["slug"] as string }),
-        ...(updateFields["metaDescription"] !== undefined && { metaDescription: updateFields["metaDescription"] as string }),
-        ...(updateFields["isPublished"] !== undefined && { isPublished: updateFields["isPublished"] as boolean }),
+        ...(restFields.title !== undefined && { title: restFields.title }),
+        ...(restFields.slug !== undefined && { slug: restFields.slug }),
+        ...(restFields.metaDescription !== undefined && {
+          metaDescription: restFields.metaDescription,
+        }),
+        ...(restFields.isPublished !== undefined && {
+          isPublished: restFields.isPublished,
+        }),
         ...(sections !== undefined && { sectionsJson: sections }),
       },
     });
 
-    await writeAuditLog(
-      admin!.sub,
+    // Determine the most semantically meaningful audit action
+    const auditAction =
       updated.isPublished !== current.isPublished
-        ? (updated.isPublished ? "publish" : "unpublish")
-        : "update",
-      "pages",
-      params.id,
-      current,
-      updated
-    );
+        ? updated.isPublished
+          ? "publish"
+          : "unpublish"
+        : "update";
+
+    await writeAuditLog({
+      adminId: admin!.sub,
+      action: auditAction,
+      collection: "pages",
+      documentId: params.id,
+      before: current,
+      after: updated,
+    });
 
     return ok(mapPage(updated));
   } catch (err) {
@@ -109,14 +146,21 @@ export async function PATCH(request: NextRequest, { params }: Params): Promise<N
   }
 }
 
-export async function DELETE(request: NextRequest, { params }: Params): Promise<NextResponse> {
+export async function DELETE(
+  request: NextRequest,
+  { params }: Params
+): Promise<NextResponse> {
   const modeErr = requireServerMode();
   if (modeErr) return modeErr;
 
   const { admin, error } = await requireAuth(request);
   if (error) return error;
 
-  const page = await prisma.page.findFirst({ where: { id: params.id, deletedAt: null } });
+  const { prisma } = await import("@/lib/prisma/client");
+
+  const page = await prisma.page.findFirst({
+    where: { id: params.id, deletedAt: null },
+  });
   if (!page) return fail("Page not found.", "NOT_FOUND", 404);
 
   await prisma.page.update({
@@ -124,30 +168,14 @@ export async function DELETE(request: NextRequest, { params }: Params): Promise<
     data: { deletedAt: new Date() },
   });
 
-  await writeAuditLog(admin!.sub, "delete", "pages", params.id, page, null);
+  await writeAuditLog({
+    adminId: admin!.sub,
+    action: "delete",
+    collection: "pages",
+    documentId: params.id,
+    before: page,
+    after: null,
+  });
+
   return ok(null);
-}
-
-// ── /api/pages/[id]/restore ────────────────────────────────────────────────────
-// Next.js doesn't support nested dynamic routes inline — this POST method handles
-// restore. The server adapter calls /api/pages/{id}/restore via POST.
-// We detect it by reading a header or body flag (cleaner: use a separate route file).
-// For simplicity, the restore logic is here and matched by the adapter URL pattern.
-
-function mapPage(p: {
-  id: string; slug: string; title: string; metaDescription: string;
-  sectionsJson: unknown; isPublished: boolean;
-  createdAt: Date; updatedAt: Date; deletedAt: Date | null;
-}): Page {
-  return {
-    id: p.id,
-    slug: p.slug,
-    title: p.title,
-    metaDescription: p.metaDescription,
-    sections: (p.sectionsJson as Section[]) ?? [],
-    isPublished: p.isPublished,
-    createdAt: p.createdAt.toISOString(),
-    updatedAt: p.updatedAt.toISOString(),
-    deletedAt: p.deletedAt?.toISOString() ?? null,
-  };
 }
