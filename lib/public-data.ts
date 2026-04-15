@@ -1,3 +1,11 @@
+// React's cache() memoizes a function's result for the duration of a single
+// server render pass (one HTTP request). This means calling getPublicPage("home")
+// from both generateMetadata() and the page component in the same request returns
+// the cached result from the first call, making only ONE database query total.
+//
+// React cache() is available in React 18.3+ (bundled with Next.js 14).
+// It is ONLY effective in Server Components — it has no effect in Client Components.
+import { cache } from "react";
 import type { Page, Section, SiteSettings } from "@/types";
 
 // ── Defaults ──────────────────────────────────────────────────────────────────
@@ -14,27 +22,34 @@ export const DEFAULT_SETTINGS: SiteSettings = {
 
 const mode = process.env.NEXT_PUBLIC_BACKEND_MODE ?? "firebase";
 
-// ── Public API ─────────────────────────────────────────────────────────────────
+// ── Public API (all wrapped with cache()) ─────────────────────────────────────
 
 /**
  * Fetches a single published page by slug.
  * Returns null if the page does not exist, is unpublished, or is soft-deleted.
+ *
+ * Wrapped with cache(): both generateMetadata and the page component call this
+ * function — cache() ensures only one database round-trip per request.
  */
-export async function getPublicPage(slug: string): Promise<Page | null> {
-  try {
-    return mode === "server"
-      ? await getPageFromPrisma(slug)
-      : await getPageFromFirestore(slug);
-  } catch {
-    return null;
+export const getPublicPage = cache(
+  async (slug: string): Promise<Page | null> => {
+    try {
+      return mode === "server"
+        ? await getPageFromPrisma(slug)
+        : await getPageFromFirestore(slug);
+    } catch {
+      return null;
+    }
   }
-}
+);
 
 /**
- * Returns slugs of all published pages.
- * Used by generateStaticParams for pre-rendering at build time.
+ * Returns slugs of all published, non-deleted pages.
+ * Used by generateStaticParams for pre-rendering at build time (server mode).
+ *
+ * Wrapped with cache(): safe to call from multiple places in the same build pass.
  */
-export async function getPublishedSlugs(): Promise<string[]> {
+export const getPublishedSlugs = cache(async (): Promise<string[]> => {
   try {
     return mode === "server"
       ? await getSlugsFromPrisma()
@@ -42,12 +57,16 @@ export async function getPublishedSlugs(): Promise<string[]> {
   } catch {
     return [];
   }
-}
+});
 
 /**
- * Returns site settings with safe defaults if not yet configured.
+ * Returns site settings with safe defaults when not yet configured.
+ *
+ * Wrapped with cache(): called by both the public layout and individual page
+ * components. cache() means the layout and any child page that also needs
+ * settings share one DB read per request.
  */
-export async function getPublicSettings(): Promise<SiteSettings> {
+export const getPublicSettings = cache(async (): Promise<SiteSettings> => {
   try {
     return mode === "server"
       ? await getSettingsFromPrisma()
@@ -55,13 +74,15 @@ export async function getPublicSettings(): Promise<SiteSettings> {
   } catch {
     return DEFAULT_SETTINGS;
   }
-}
+});
 
 /**
  * Returns true if at least one page is published.
  * Used to distinguish "Coming Soon" (no content yet) from a genuine 404.
+ *
+ * Wrapped with cache(): only called once per request in the not-found path.
  */
-export async function hasAnyPublishedPages(): Promise<boolean> {
+export const hasAnyPublishedPages = cache(async (): Promise<boolean> => {
   try {
     if (mode === "server") {
       const { prisma } = await import("@/lib/prisma/client");
@@ -84,7 +105,7 @@ export async function hasAnyPublishedPages(): Promise<boolean> {
   } catch {
     return false;
   }
-}
+});
 
 // ── Server mode (Prisma) ──────────────────────────────────────────────────────
 
@@ -190,10 +211,7 @@ async function getSettingsFromFirestore(): Promise<SiteSettings> {
     "@/lib/firebase/config"
   );
   const db = await getAdminFirestore();
-  const doc = await db
-    .collection(COLLECTIONS.SETTINGS)
-    .doc("global")
-    .get();
+  const doc = await db.collection(COLLECTIONS.SETTINGS).doc("global").get();
   if (!doc.exists) return DEFAULT_SETTINGS;
   const d = doc.data()!;
   const social =
