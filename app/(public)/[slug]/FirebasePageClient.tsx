@@ -23,19 +23,32 @@ export function FirebasePageClient({
   const [page, setPage] = useState<Page>(initialPage);
   const [isUnpublished, setIsUnpublished] = useState(false);
 
-  // Use a ref to track whether this is the first snapshot emission.
-  // The first emission re-delivers the data already loaded server-side —
-  // we skip the state update for it to avoid a redundant re-render.
+  // We track whether this is the first snapshot emission to avoid a full
+  // re-render when the snapshot merely confirms what the server already rendered.
+  // But we CANNOT simply skip the first emission unconditionally:
+  //
+  // Bug scenario (original code):
+  //   1. Server renders the page at T=0 with updatedAt="2024-01-01T10:00:00Z"
+  //   2. Admin saves a change at T=1, Firestore updatedAt becomes "2024-01-01T10:00:01Z"
+  //   3. Client attaches the listener at T=2; Firestore fires the snapshot immediately
+  //   4. Original code: isFirstEmission=true → skip → user sees the T=0 stale content
+  //      forever (until the admin makes ANOTHER change at T=3+)
+  //
+  // Fix: on the first emission, compare the snapshot's updatedAt against the
+  // initialPage.updatedAt that the server rendered:
+  //   - Snapshot is EMPTY → page was unpublished after SSR → show "Unavailable"
+  //   - Snapshot updatedAt <= initialPage.updatedAt → same or older → skip (no re-render)
+  //   - Snapshot updatedAt >  initialPage.updatedAt → fresher → apply the update
+  //
+  // Subsequent emissions (isFirstEmission=false) are always applied as before.
+
   const isFirstEmission = useRef(true);
 
   useEffect(() => {
-    // Lazily import the client Firestore SDK to keep it out of the SSR bundle.
     let unsubscribe: (() => void) | null = null;
 
     (async () => {
-      const { firestore, COLLECTIONS } = await import(
-        "@/lib/firebase/config"
-      );
+      const { firestore, COLLECTIONS } = await import("@/lib/firebase/config");
 
       const q = query(
         collection(firestore, COLLECTIONS.PAGES),
@@ -48,14 +61,40 @@ export function FirebasePageClient({
       unsubscribe = onSnapshot(
         q,
         (snap) => {
-          // Skip the very first emission — it mirrors what the server already rendered.
           if (isFirstEmission.current) {
             isFirstEmission.current = false;
-            return;
+
+            // Case A: Page was unpublished between SSR and listener attachment.
+            // The query filters isPublished==true, so an empty snapshot means the
+            // page is no longer live. Show "Unavailable" immediately.
+            if (snap.empty) {
+              setIsUnpublished(true);
+              return;
+            }
+
+            // Case B: Snapshot has data — check if it is actually fresher than
+            // what the server already rendered. If it isn't, skip the re-render.
+            const snapshotUpdatedAt = snap.docs[0]!.data()[
+              "updatedAt"
+            ] as string | undefined;
+
+            const snapshotIsStale =
+              !snapshotUpdatedAt ||
+              snapshotUpdatedAt <= initialPage.updatedAt;
+
+            if (snapshotIsStale) {
+              // Snapshot mirrors the SSR data — no state update needed.
+              return;
+            }
+
+            // Case C: Snapshot is genuinely newer (page was saved after SSR).
+            // Fall through to the state-update block below.
           }
 
+          // ── Subsequent emissions (and Case C from first emission) ──────────
+
           if (snap.empty) {
-            // Page was unpublished or deleted while user was viewing it.
+            // Page was unpublished or deleted while the user was viewing it.
             setIsUnpublished(true);
             return;
           }
@@ -77,7 +116,7 @@ export function FirebasePageClient({
           });
         },
         (error) => {
-          // Non-fatal — keep showing the last-known page content.
+          // Non-fatal — the last successfully received page content remains visible.
           console.error(
             "[FirebasePageClient] Firestore subscription error:",
             error
@@ -91,9 +130,11 @@ export function FirebasePageClient({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialPage.slug]);
-  // ^ initialPage.slug is stable for the lifetime of this component.
-  //   initialPage itself is excluded to prevent re-subscribing when
-  //   a parent re-renders with a new object reference for the same slug.
+  // ^ initialPage.slug is the stable identity for this component's lifetime.
+  //   initialPage itself is intentionally excluded: including it would cause the
+  //   effect to re-run (and re-subscribe) on every ISR revalidation that creates
+  //   a new object reference for the same slug, which would cause the "first
+  //   emission skip" logic to reset and mis-skip a real update.
 
   if (isUnpublished) {
     return (
