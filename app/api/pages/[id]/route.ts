@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import {
   requireAuth,
   requireServerMode,
@@ -14,7 +15,10 @@ import type { Section } from "@/types";
 
 type Params = { params: { id: string } };
 
-export async function GET(request: NextRequest, { params }: Params): Promise<NextResponse> {
+export async function GET(
+  request: NextRequest,
+  { params }: Params
+): Promise<NextResponse> {
   const modeErr = requireServerMode();
   if (modeErr) return modeErr;
 
@@ -65,9 +69,10 @@ export async function PATCH(
   });
   if (!current) return fail("Page not found.", "NOT_FOUND", 404);
 
-  // Optimistic concurrency check — clientUpdatedAt is read from raw body
-  // (not parsed.data) because the Zod schema strips unknown fields.
-  const clientUpdatedAt = (body as Record<string, unknown>)["clientUpdatedAt"];
+  // Optimistic concurrency check
+  const clientUpdatedAt = (body as Record<string, unknown>)[
+    "clientUpdatedAt"
+  ];
   if (clientUpdatedAt && typeof clientUpdatedAt === "string") {
     const serverUpdatedAt = current.updatedAt.toISOString();
     if (serverUpdatedAt !== clientUpdatedAt) {
@@ -84,10 +89,9 @@ export async function PATCH(
     }
   }
 
-  // Destructure fields cleanly — sections handled separately for sanitization.
   const { sections: rawSections, ...restFields } = parsed.data;
 
-  // Slug uniqueness check (only when the slug is actually changing)
+  // Slug uniqueness check (only when slug is changing)
   if (restFields.slug && restFields.slug !== current.slug) {
     const slugConflict = await prisma.page.findFirst({
       where: {
@@ -97,7 +101,11 @@ export async function PATCH(
       },
     });
     if (slugConflict) {
-      return fail(`Slug "${restFields.slug}" is already in use.`, "DUPLICATE", 409);
+      return fail(
+        `Slug "${restFields.slug}" is already in use.`,
+        "DUPLICATE",
+        409
+      );
     }
   }
 
@@ -122,7 +130,6 @@ export async function PATCH(
       },
     });
 
-    // Determine the most semantically meaningful audit action
     const auditAction =
       updated.isPublished !== current.isPublished
         ? updated.isPublished
@@ -138,6 +145,13 @@ export async function PATCH(
       before: current,
       after: updated,
     });
+
+    // On-demand ISR revalidation — public page reflects changes immediately.
+    // Revalidate both the current slug and (if the slug changed) the previous one.
+    revalidatePath(`/${updated.slug}`);
+    if (restFields.slug && restFields.slug !== current.slug) {
+      revalidatePath(`/${current.slug}`);
+    }
 
     return ok(mapPage(updated));
   } catch (err) {
@@ -176,6 +190,9 @@ export async function DELETE(
     before: page,
     after: null,
   });
+
+  // Invalidate the public page cache so it shows 404 immediately.
+  revalidatePath(`/${page.slug}`);
 
   return ok(null);
 }
