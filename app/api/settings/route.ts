@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { requireAuth, requireServerMode, ok, fail, writeAuditLog } from "@/lib/api-helpers";
 import { SettingsSchema } from "@/lib/validators/schemas";
 import type { SiteSettings } from "@/types";
 
-const DEFAULT_SETTINGS = {
+const DEFAULT_SETTINGS_DATA = {
   siteName: "My Website",
   logoUrl: "",
   primaryColor: "#3B82F6",
@@ -52,9 +53,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const { prisma } = await import("@/lib/prisma/client");
 
   let settings = await prisma.settings.findUnique({ where: { id: 1 } });
-
   if (!settings) {
-    settings = await prisma.settings.create({ data: DEFAULT_SETTINGS });
+    settings = await prisma.settings.create({ data: DEFAULT_SETTINGS_DATA });
   }
 
   return ok(mapSettings(settings));
@@ -90,7 +90,7 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
   const updated = await prisma.settings.upsert({
     where: { id: 1 },
     create: {
-      ...DEFAULT_SETTINGS,
+      ...DEFAULT_SETTINGS_DATA,
       siteName: parsed.data.siteName,
       logoUrl: parsed.data.logoUrl,
       primaryColor: parsed.data.primaryColor,
@@ -116,6 +116,11 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
     before,
     after: updated,
   });
+
+  // Revalidate the public layout so the updated site name, logo, colors,
+  // and footer text appear immediately without waiting for ISR timeout.
+  // "layout" type invalidates the cached layout segment for all child paths.
+  revalidatePath("/", "layout");
 
   return ok(mapSettings(updated));
 }
