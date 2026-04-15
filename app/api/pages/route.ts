@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import {
   requireAuth,
   requireServerMode,
@@ -13,17 +14,12 @@ import { v4 as uuidv4 } from "uuid";
 import type { Page, Section } from "@/types";
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
-  // FIX (Issue #1): requireServerMode() must be the very first call.
-  // It returns early BEFORE any Prisma import, so DATABASE_URL is never
-  // accessed in Firebase mode — preventing the "Invalid value for datasource url" crash.
   const modeErr = requireServerMode();
   if (modeErr) return modeErr;
 
   const { error } = await requireAuth(request);
   if (error) return error;
 
-  // FIX (Issue #1): Dynamic import — Prisma is only instantiated when this
-  // code path is reached (server mode confirmed above).
   const { prisma } = await import("@/lib/prisma/client");
 
   const pages = await prisma.page.findMany({
@@ -31,8 +27,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     orderBy: { updatedAt: "desc" },
   });
 
-  const mapped: Page[] = pages.map(mapPage);
-  return ok(mapped);
+  return ok(pages.map(mapPage));
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
@@ -63,7 +58,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   const { prisma } = await import("@/lib/prisma/client");
 
-  // Slug uniqueness (only among non-deleted pages)
   const existing = await prisma.page.findFirst({
     where: { slug, deletedAt: null },
   });
@@ -94,6 +88,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       after: page,
     });
 
+    // If the new page is published, prime the ISR cache immediately.
+    if (isPublished) {
+      revalidatePath(`/${slug}`);
+    }
+
     return ok(mapPage(page), 201);
   } catch (err) {
     const { message, code, status } = parsePrismaError(err);
@@ -101,7 +100,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
 }
 
-// ── Shared page mapper ─────────────────────────────────────────────────────────
+// ── Shared page mapper (also imported by [id]/route.ts and [id]/restore/route.ts) ──
 
 export function mapPage(p: {
   id: string;
