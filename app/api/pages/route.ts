@@ -58,6 +58,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   const { prisma } = await import("@/lib/prisma/client");
 
+  // Slug uniqueness (among non-deleted pages only)
   const existing = await prisma.page.findFirst({
     where: { slug, deletedAt: null },
   });
@@ -65,7 +66,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return fail(`Slug "${slug}" is already in use.`, "DUPLICATE", 409);
   }
 
-  const sections = sanitizeSections(rawSections as Section[]);
+  // FIX (Issue #2): sanitizeSections now returns SanitizeResult.
+  // If dangerous content was detected, write an xss_attempt audit log entry
+  // BEFORE discarding the original HTML — this is the only moment we have it.
+  const sanitizeResult = sanitizeSections(rawSections as Section[]);
 
   try {
     const page = await prisma.page.create({
@@ -74,7 +78,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         title,
         slug,
         metaDescription,
-        sectionsJson: sections,
+        sectionsJson: sanitizeResult.sections,
         isPublished,
       },
     });
@@ -88,7 +92,22 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       after: page,
     });
 
-    // If the new page is published, prime the ISR cache immediately.
+    // Log XSS attempt separately — after the page is created so we have the ID
+    if (sanitizeResult.xssDetected) {
+      await writeAuditLog({
+        adminId: admin!.sub,
+        action: "xss_attempt",
+        collection: "pages",
+        documentId: page.id,
+        before: null,
+        after: {
+          message:
+            "Script tags or inline event handlers were stripped from a custom HTML section during page creation.",
+          details: sanitizeResult.xssDetails,
+        },
+      });
+    }
+
     if (isPublished) {
       revalidatePath(`/${slug}`);
     }
@@ -100,7 +119,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
 }
 
-// ── Shared page mapper (also imported by [id]/route.ts and [id]/restore/route.ts) ──
+// ── Shared page mapper ─────────────────────────────────────────────────────────
 
 export function mapPage(p: {
   id: string;
