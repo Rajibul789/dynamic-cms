@@ -32,7 +32,6 @@ export async function GET(
   });
 
   if (!page) return fail("Page not found.", "NOT_FOUND", 404);
-
   return ok(mapPage(page));
 }
 
@@ -70,9 +69,7 @@ export async function PATCH(
   if (!current) return fail("Page not found.", "NOT_FOUND", 404);
 
   // Optimistic concurrency check
-  const clientUpdatedAt = (body as Record<string, unknown>)[
-    "clientUpdatedAt"
-  ];
+  const clientUpdatedAt = (body as Record<string, unknown>)["clientUpdatedAt"];
   if (clientUpdatedAt && typeof clientUpdatedAt === "string") {
     const serverUpdatedAt = current.updatedAt.toISOString();
     if (serverUpdatedAt !== clientUpdatedAt) {
@@ -91,14 +88,10 @@ export async function PATCH(
 
   const { sections: rawSections, ...restFields } = parsed.data;
 
-  // Slug uniqueness check (only when slug is changing)
+  // Slug uniqueness (only when slug is actually changing)
   if (restFields.slug && restFields.slug !== current.slug) {
     const slugConflict = await prisma.page.findFirst({
-      where: {
-        slug: restFields.slug,
-        deletedAt: null,
-        NOT: { id: params.id },
-      },
+      where: { slug: restFields.slug, deletedAt: null, NOT: { id: params.id } },
     });
     if (slugConflict) {
       return fail(
@@ -109,10 +102,13 @@ export async function PATCH(
     }
   }
 
-  const sections =
+  // FIX (Issue #2): Capture SanitizeResult so we can log XSS attempts.
+  const sanitizeResult =
     rawSections !== undefined
       ? sanitizeSections(rawSections as Section[])
-      : undefined;
+      : null;
+
+  const sections = sanitizeResult?.sections;
 
   try {
     const updated = await prisma.page.update({
@@ -146,8 +142,23 @@ export async function PATCH(
       after: updated,
     });
 
-    // On-demand ISR revalidation — public page reflects changes immediately.
-    // Revalidate both the current slug and (if the slug changed) the previous one.
+    // FIX (Issue #2): Write xss_attempt audit log when dangerous content was stripped.
+    if (sanitizeResult?.xssDetected) {
+      await writeAuditLog({
+        adminId: admin!.sub,
+        action: "xss_attempt",
+        collection: "pages",
+        documentId: params.id,
+        before: null,
+        after: {
+          message:
+            "Script tags or inline event handlers were stripped from a custom HTML section during page update.",
+          details: sanitizeResult.xssDetails,
+        },
+      });
+    }
+
+    // On-demand ISR revalidation
     revalidatePath(`/${updated.slug}`);
     if (restFields.slug && restFields.slug !== current.slug) {
       revalidatePath(`/${current.slug}`);
@@ -191,8 +202,6 @@ export async function DELETE(
     after: null,
   });
 
-  // Invalidate the public page cache so it shows 404 immediately.
   revalidatePath(`/${page.slug}`);
-
   return ok(null);
 }
