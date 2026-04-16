@@ -22,9 +22,9 @@ export interface AdminUser {
 
 export interface AuthResult {
   user: AdminUser;
-  accessToken: string;       // Firebase: ID token  | Server: JWT access token
-  refreshToken: string;      // Firebase: SDK token | Server: JWT refresh token
-  sessionExpiresAt: number;  // Unix ms — drives the expiry watcher in authStore
+  accessToken: string;
+  refreshToken: string;
+  sessionExpiresAt: number;
 }
 
 export interface LoginAttemptState {
@@ -133,13 +133,17 @@ export type ContentItem = Page | MediaItem | SiteSettings | AuditLog;
 // Audit Log
 // ─────────────────────────────────────────────
 
+// FIX (Issue #4): Added "xss_attempt" so writeAuditLog() calls with this
+// action compile correctly. Without it, Prisma throws a validation error
+// at runtime because the DB enum value is unknown to the TypeScript layer.
 export type AuditAction =
   | "create"
   | "update"
   | "delete"
   | "restore"
   | "publish"
-  | "unpublish";
+  | "unpublish"
+  | "xss_attempt";
 
 export interface AuditLog {
   id: string;
@@ -214,9 +218,9 @@ export interface DashboardStats {
 // ─────────────────────────────────────────────
 
 export interface JwtAccessPayload {
-  sub: string;    // adminId
+  sub: string;
   email: string;
-  name: string;   // included to avoid DB round-trip in /api/auth/me
+  name: string;
   role: AdminRole;
   type: "access";
   iat: number;
@@ -224,8 +228,8 @@ export interface JwtAccessPayload {
 }
 
 export interface JwtRefreshPayload {
-  sub: string;    // adminId
-  jti: string;    // DB record ID — enables O(1) revocation lookup
+  sub: string;
+  jti: string;
   type: "refresh";
   iat: number;
   exp: number;
