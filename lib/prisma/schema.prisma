@@ -7,9 +7,6 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-// ─────────────────────────────────────────────
-// Admin users — passwords hashed with bcrypt
-// ─────────────────────────────────────────────
 model Admin {
   id           String     @id @default(uuid())
   email        String     @unique
@@ -19,7 +16,6 @@ model Admin {
   createdAt    DateTime   @default(now())
   lastLogin    DateTime?
 
-  // Relations
   auditLogs    AuditLog[]
   media        Media[]
 
@@ -31,9 +27,6 @@ enum AdminRole {
   editor
 }
 
-// ─────────────────────────────────────────────
-// Pages — sections stored as serialised JSON
-// ─────────────────────────────────────────────
 model Page {
   id              String    @id @default(uuid())
   slug            String    @unique
@@ -51,9 +44,6 @@ model Page {
   @@map("pages")
 }
 
-// ─────────────────────────────────────────────
-// Media — file metadata; actual files on disk / CDN
-// ─────────────────────────────────────────────
 model Media {
   id          String    @id @default(uuid())
   filename    String
@@ -63,7 +53,6 @@ model Media {
   sizeBytes   Int
   uploadedBy  String
 
-  // Relation
   uploader    Admin     @relation(fields: [uploadedBy], references: [id])
 
   createdAt   DateTime  @default(now())
@@ -73,9 +62,6 @@ model Media {
   @@map("media")
 }
 
-// ─────────────────────────────────────────────
-// Settings — singleton row (id=1 enforced in adapter)
-// ─────────────────────────────────────────────
 model Settings {
   id              Int      @id @default(autoincrement())
   siteName        String   @default("My Website")
@@ -89,21 +75,17 @@ model Settings {
   @@map("settings")
 }
 
-// ─────────────────────────────────────────────
-// Audit Logs — immutable write record
-// ─────────────────────────────────────────────
 model AuditLog {
-  id          String   @id @default(uuid())
+  id          String      @id @default(uuid())
   adminId     String
   action      AuditAction
   collection  String
   documentId  String
   beforeJson  Json?
   afterJson   Json?
-  timestamp   DateTime @default(now())
+  timestamp   DateTime    @default(now())
 
-  // Relation
-  admin       Admin    @relation(fields: [adminId], references: [id])
+  admin       Admin       @relation(fields: [adminId], references: [id])
 
   @@index([adminId])
   @@index([collection, documentId])
@@ -111,6 +93,9 @@ model AuditLog {
   @@map("audit_logs")
 }
 
+// FIX (Issue #4): Added xss_attempt.
+// Run `npx prisma migrate dev --name add_xss_attempt_action` after this change.
+// This is additive — existing rows with other action values are unaffected.
 enum AuditAction {
   create
   update
@@ -118,11 +103,9 @@ enum AuditAction {
   restore
   publish
   unpublish
+  xss_attempt
 }
 
-// ─────────────────────────────────────────────
-// Login Attempts — brute-force protection
-// ─────────────────────────────────────────────
 model LoginAttempt {
   id          String    @id @default(uuid())
   email       String
@@ -135,13 +118,10 @@ model LoginAttempt {
   @@map("login_attempts")
 }
 
-// ─────────────────────────────────────────────
-// Refresh Tokens — server mode; rotated on every use
-// ─────────────────────────────────────────────
 model RefreshToken {
   id          String    @id @default(uuid())
   adminId     String
-  tokenHash   String    @unique   // bcrypt hash of the raw token
+  tokenHash   String    @unique
   expiresAt   DateTime
   createdAt   DateTime  @default(now())
   revokedAt   DateTime?
