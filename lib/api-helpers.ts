@@ -15,24 +15,13 @@ type AuthResult =
   | { admin: JwtAccessPayload; error: null }
   | { admin: null; error: NextResponse };
 
-/**
- * Verifies the __session JWT on an API request.
- * Optionally enforces a minimum role.
- */
 export async function requireAuth(
   request: NextRequest,
   role: AdminRole = "editor"
 ): Promise<AuthResult> {
   const admin = await getAuthenticatedAdmin(request);
-
-  if (!admin) {
-    return { admin: null, error: unauthorizedResponse() };
-  }
-
-  if (!hasRole(admin, role)) {
-    return { admin: null, error: forbiddenResponse() };
-  }
-
+  if (!admin) return { admin: null, error: unauthorizedResponse() };
+  if (!hasRole(admin, role)) return { admin: null, error: forbiddenResponse() };
   return { admin, error: null };
 }
 
@@ -55,11 +44,6 @@ export function fail(
 
 // ── Mode guard ────────────────────────────────────────────────────────────────
 
-/**
- * Returns a 400 response when the active backend mode is not "server".
- * All /api/pages, /api/media, /api/settings, /api/dashboard routes call this
- * as their first statement so they short-circuit before any Prisma code runs.
- */
 export function requireServerMode(): NextResponse | null {
   if (process.env.NEXT_PUBLIC_BACKEND_MODE !== "server") {
     return fail(
@@ -79,7 +63,6 @@ export function parsePrismaError(error: unknown): {
   status: number;
 } {
   const e = error as { code?: string; meta?: { target?: string[] } };
-
   if (e.code === "P2002") {
     const field = e.meta?.target?.[0] ?? "field";
     return {
@@ -91,7 +74,6 @@ export function parsePrismaError(error: unknown): {
   if (e.code === "P2025") {
     return { message: "Record not found.", code: "NOT_FOUND", status: 404 };
   }
-
   return {
     message: "An unexpected database error occurred.",
     code: "DB_ERROR",
@@ -102,38 +84,104 @@ export function parsePrismaError(error: unknown): {
 // ── Section sanitizer ─────────────────────────────────────────────────────────
 
 /**
- * FIX (Issues #1 & #2): Moved here from app/api/pages/route.ts.
- * Exporting utilities from a Next.js route file is an antipattern — any file
- * that imports them also evaluates the route module, pulling in its top-level
- * Prisma import and crashing Firebase-mode builds.
+ * Metadata returned when a custom HTML section contained dangerous content.
  */
-export function sanitizeSections(sections: Section[]): Section[] {
-  return sections.map((s) => {
-    if (s.type !== "custom") return s;
+export interface XssAttemptDetail {
+  sectionIndex: number;
+  /** First 500 characters of the original HTML before sanitization. */
+  truncatedOriginal: string;
+}
+
+/**
+ * The result of sanitizing a sections array.
+ * `xssDetected` is true when at least one custom section contained script
+ * tags, inline event handlers, or javascript: URIs that DOMPurify stripped.
+ */
+export interface SanitizeResult {
+  sections: Section[];
+  xssDetected: boolean;
+  xssDetails: XssAttemptDetail[];
+}
+
+/**
+ * Detects common XSS patterns BEFORE sanitization.
+ * This is intentionally broad: we want to catch anything DOMPurify would strip,
+ * so we can write an audit log entry before the dangerous content disappears.
+ */
+const XSS_PATTERN =
+  /<script[\s\S]*?>[\s\S]*?<\/script>|on\w+\s*=\s*(?:["']|[^\s>])|javascript\s*:/gi;
+
+const SANITIZE_OPTIONS: Parameters<typeof DOMPurify.sanitize>[1] = {
+  ALLOWED_TAGS: [
+    "p", "br", "strong", "em", "u", "s",
+    "h1", "h2", "h3", "h4", "h5", "h6",
+    "ul", "ol", "li",
+    "a", "img",
+    "table", "thead", "tbody", "tfoot", "tr", "th", "td",
+    "blockquote", "code", "pre",
+    "hr", "div", "span", "figure", "figcaption",
+  ],
+  ALLOWED_ATTR: [
+    "href", "src", "alt", "class", "id", "style",
+    "target", "rel", "width", "height",
+    "colspan", "rowspan", "scope",
+  ],
+  FORCE_BODY: true,
+};
+
+/**
+ * FIX (Issue #2):
+ *
+ * Original code returned `Section[]` and silently discarded any information
+ * about what was stripped. The original prompt requires:
+ *   "Custom HTML section contains a script tag → DOMPurify strips it;
+ *    log the attempt to audit_logs."
+ *
+ * This function now returns SanitizeResult. Callers that detect xssDetected=true
+ * must call writeAuditLog() with action="xss_attempt". This keeps sanitization
+ * logic pure while giving callers the information they need to write the audit entry
+ * with the correct adminId (which sanitizeSections cannot know on its own).
+ */
+export function sanitizeSections(sections: Section[]): SanitizeResult {
+  const xssDetails: XssAttemptDetail[] = [];
+
+  const sanitized = sections.map((section, index) => {
+    if (section.type !== "custom") return section;
+
+    // Test for dangerous patterns BEFORE sanitizing.
+    // Reset lastIndex after test() because the regex has the /g flag.
+    XSS_PATTERN.lastIndex = 0;
+    const hadDangerousContent = XSS_PATTERN.test(section.html);
+    XSS_PATTERN.lastIndex = 0;
+
+    if (hadDangerousContent) {
+      xssDetails.push({
+        sectionIndex: index,
+        truncatedOriginal: section.html.slice(0, 500),
+      });
+    }
+
     return {
-      ...s,
-      html: DOMPurify.sanitize(s.html, {
-        ALLOWED_TAGS: [
-          "p", "br", "strong", "em", "u",
-          "h1", "h2", "h3", "h4", "h5", "h6",
-          "ul", "ol", "li", "a", "img",
-          "table", "thead", "tbody", "tr", "th", "td",
-          "blockquote", "code", "pre", "hr", "div", "span",
-        ],
-        ALLOWED_ATTR: ["href", "src", "alt", "class", "id", "style", "target", "rel"],
-      }),
+      ...section,
+      html: DOMPurify.sanitize(section.html, SANITIZE_OPTIONS),
     };
   });
+
+  return {
+    sections: sanitized,
+    xssDetected: xssDetails.length > 0,
+    xssDetails,
+  };
 }
 
 // ── Audit log writer ──────────────────────────────────────────────────────────
 
 /**
- * FIX (Issues #1 & #2): Moved here from app/api/pages/route.ts.
- * Uses a dynamic import for Prisma so this function is safe to define at
- * module level — Prisma is only instantiated when the function is CALLED,
- * which only happens inside server-mode route handlers (after requireServerMode()).
- * Audit writes are non-fatal — a failure must never break the main operation.
+ * Writes an entry to audit_logs. Non-fatal — a failure must never break the
+ * calling operation.
+ *
+ * Uses dynamic Prisma import so this module is safe to evaluate in Firebase
+ * mode (where DATABASE_URL may be empty).
  */
 export async function writeAuditLog(params: {
   adminId: string;
@@ -157,6 +205,6 @@ export async function writeAuditLog(params: {
       },
     });
   } catch {
-    // Non-fatal: a failed audit log must never break the calling operation.
+    // Non-fatal: a failed audit log must never break the main operation.
   }
 }
