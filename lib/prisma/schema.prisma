@@ -1,0 +1,70 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model Admin {
+  id           String     @id @default(uuid())
+  email        String     @unique
+  passwordHash String
+  name         String
+  role         Role       @default(editor)
+  createdAt    DateTime   @default(now())
+  lastLogin    DateTime?
+  auditLogs    AuditLog[]
+}
+
+model Page {
+  id              String    @id @default(uuid())
+  slug            String    @unique
+  title           String
+  metaDescription String?   @db.Text
+  sectionsJson    Json      @default("[]")
+  isPublished     Boolean   @default(false)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  deletedAt       DateTime?
+}
+
+model Media {
+  id         String    @id @default(uuid())
+  filename   String
+  url        String    @db.Text
+  mimeType   String
+  sizeBytes  Int
+  uploadedBy String
+  createdAt  DateTime  @default(now())
+  deletedAt  DateTime?
+}
+
+model Settings {
+  id             Int      @id @default(1)
+  siteName       String   @default("My Site")
+  logoUrl        String?  @db.Text
+  primaryColor   String   @default("#3B82F6")
+  socialLinksJson Json    @default("{}")
+  contactEmail   String?
+  footerText     String?  @db.Text
+  updatedAt      DateTime @updatedAt
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  adminId    String
+  action     String
+  collection String
+  documentId String
+  beforeJson Json?
+  afterJson  Json?
+  timestamp  DateTime @default(now())
+  admin      Admin    @relation(fields: [adminId], references: [id])
+}
+
+enum Role {
+  superadmin
+  editor
+}
