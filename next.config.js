@@ -119,7 +119,7 @@ const nextConfig = {
   // Prevent bcrypt, sharp, and multer from being bundled for the browser.
   // These are Node.js-only and are used exclusively in API routes.
   experimental: {
-    serverComponentsExternalPackages: ['bcrypt', 'sharp', 'multer', 'firebase-admin'],
+    serverComponentsExternalPackages: ['bcrypt', 'sharp', 'multer', 'firebase-admin', '@prisma/client', 'prisma'],
   },
 
   // Apply security headers to all routes

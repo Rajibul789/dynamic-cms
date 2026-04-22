@@ -1,3 +1,5 @@
+export const dynamic = 'force-dynamic';
+
 import { NextResponse }                                              from 'next/server';
 import { requireAuthOrRespond, enforceSameOrigin, getAuthPayload }   from '@/lib/auth/middleware';
 import { ALLOWED_MIME_TYPES, MAX_FILE_SIZE_BYTES }                   from '@/lib/validators/schemas';
