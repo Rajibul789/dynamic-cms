@@ -1,6 +1,5 @@
 import Link from 'next/link';
 
-// ISR: re-fetch settings every 60 seconds in both modes
 export const revalidate = 60;
 
 const DEFAULT_SETTINGS = {
@@ -14,11 +13,10 @@ const DEFAULT_SETTINGS = {
 
 async function getSettings() {
   const mode = process.env.NEXT_PUBLIC_BACKEND_MODE;
-
   try {
     if (mode === 'server') {
-      const prisma    = (await import('@/lib/prisma/client')).default;
-      const settings  = await prisma.settings.findUnique({ where: { id: 1 } });
+      const prisma   = (await import('@/lib/prisma/client')).default;
+      const settings = await prisma.settings.findUnique({ where: { id: 1 } });
       if (!settings) return DEFAULT_SETTINGS;
       return {
         siteName:     settings.siteName,
@@ -29,13 +27,10 @@ async function getSettings() {
         footerText:   settings.footerText   ?? '',
       };
     }
-
     if (mode === 'firebase') {
-      // Firebase client SDK works in Node.js (uses fetch under the hood).
-      // This is a one-time read for SSR; onSnapshot is handled per-page client-side.
-      const { db }      = await import('@/lib/firebase/config');
+      const { db }          = await import('@/lib/firebase/config');
       const { doc, getDoc } = await import('firebase/firestore');
-      const snap        = await getDoc(doc(db, 'settings', 'global'));
+      const snap            = await getDoc(doc(db, 'settings', 'global'));
       if (!snap.exists()) return DEFAULT_SETTINGS;
       const d = snap.data();
       return {
@@ -48,90 +43,65 @@ async function getSettings() {
       };
     }
   } catch (err) {
-    console.error('[public layout] getSettings failed — using defaults:', err.message);
+    console.error('[public layout] getSettings failed:', err.message);
   }
-
   return DEFAULT_SETTINGS;
 }
 
-export default async function PublicLayout({ children }) {
-  const settings = await getSettings();
-  const {
-    siteName,
-    logoUrl,
-    primaryColor,
-    socialLinks,
-    footerText,
-  } = settings;
+const SOCIAL_META = {
+  facebook:  { label: 'Facebook',  icon: 'f'  },
+  twitter:   { label: 'X / Twitter', icon: '𝕏' },
+  instagram: { label: 'Instagram', icon: '◎'  },
+};
 
-  const SOCIAL_ICONS = {
-    facebook:  'f',
-    twitter:   '𝕏',
-    instagram: '◎',
-  };
+export default async function PublicLayout({ children }) {
+  const { siteName, logoUrl, primaryColor, socialLinks, footerText } = await getSettings();
+
+  const year = new Date().getFullYear();
 
   return (
-    <div
-      className="min-h-screen flex flex-col bg-white text-gray-900"
-      style={{ '--color-brand': primaryColor }}
-    >
-      {/*
-        Inject primary color as a CSS custom property.
-        Components that need the brand color use:
-          style={{ color: 'var(--color-brand)' }} or
-          style={{ backgroundColor: 'var(--color-brand)' }}
-      */}
-      <style>{`
-        :root { --color-brand: ${primaryColor}; }
-        .btn-brand {
-          background-color: ${primaryColor};
-          color: #fff;
-        }
-        .btn-brand:hover {
-          filter: brightness(0.9);
-        }
-        a.text-brand { color: ${primaryColor}; }
-      `}</style>
+    <div className="min-h-screen flex flex-col bg-white text-gray-900">
 
-      {/* ── Header ─────────────────────────────────────────────────────── */}
-      <header className="border-b border-gray-200 bg-white/80 backdrop-blur-sm sticky top-0 z-40">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <Link href="/home" className="flex items-center gap-3 shrink-0 hover:opacity-80 transition-opacity">
+      {/*
+        Inject dynamic brand color as a CSS custom property.
+        .btn-brand, .text-brand, .bg-brand, .border-brand in globals.css
+        all read this variable — no inline styles needed in child components.
+      */}
+      <style>{`:root{--color-brand:${primaryColor}}`}</style>
+
+      {/* ── Sticky Header ─────────────────────────────────────────────────── */}
+      <header className="sticky top-0 z-40 border-b border-gray-100 bg-white/90 backdrop-blur-md">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-6">
+
+          {/* Logo + Site Name */}
+          <Link
+            href="/home"
+            className="flex items-center gap-3 shrink-0 hover:opacity-80 transition-opacity"
+          >
             {logoUrl ? (
               <img
                 src={logoUrl}
                 alt={`${siteName} logo`}
-                className="h-8 w-auto object-contain"
+                className="h-9 w-auto object-contain"
                 loading="eager"
               />
             ) : (
-              <span
-                className="w-8 h-8 rounded-lg flex items-center justify-center text-white text-sm font-bold"
+              <div
+                className="w-9 h-9 rounded-xl flex items-center justify-center
+                           text-white text-sm font-bold shadow-md"
                 style={{ backgroundColor: primaryColor }}
               >
                 {siteName[0]?.toUpperCase() ?? 'S'}
-              </span>
+              </div>
             )}
-            <span className="font-bold text-gray-900 text-lg">{siteName}</span>
+            <span className="font-bold text-gray-900 text-lg tracking-tight">
+              {siteName}
+            </span>
           </Link>
-        </div>
-      </header>
 
-      {/* ── Page content ───────────────────────────────────────────────── */}
-      <main className="flex-1">
-        {children}
-      </main>
-
-      {/* ── Footer ─────────────────────────────────────────────────────── */}
-      <footer className="border-t border-gray-200 bg-gray-50">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <p className="text-gray-500 text-sm text-center sm:text-left">
-            {footerText || `© ${new Date().getFullYear()} ${siteName}. All rights reserved.`}
-          </p>
-
-          {/* Social links */}
+          {/* Right — social links */}
           {Object.entries(socialLinks ?? {}).some(([, v]) => !!v) && (
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-2">
               {Object.entries(socialLinks ?? {}).map(([platform, url]) =>
                 url ? (
                   <a
@@ -139,15 +109,79 @@ export default async function PublicLayout({ children }) {
                     href={url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    aria-label={platform}
-                    className="text-gray-400 hover:text-gray-600 transition-colors text-sm font-medium"
+                    aria-label={SOCIAL_META[platform]?.label ?? platform}
+                    className="w-9 h-9 rounded-lg flex items-center justify-center
+                               text-gray-400 hover:text-gray-700 hover:bg-gray-100
+                               text-sm font-bold transition-all duration-150"
                   >
-                    {SOCIAL_ICONS[platform] ?? platform}
+                    {SOCIAL_META[platform]?.icon ?? platform[0].toUpperCase()}
                   </a>
                 ) : null,
               )}
             </div>
           )}
+        </div>
+      </header>
+
+      {/* ── Page content ──────────────────────────────────────────────────── */}
+      <main className="flex-1 animate-fade-in">
+        {children}
+      </main>
+
+      {/* ── Footer ────────────────────────────────────────────────────────── */}
+      <footer className="border-t border-gray-100">
+        {/* Upper footer */}
+        <div className="bg-gray-50">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 flex flex-col sm:flex-row
+                          items-start sm:items-center justify-between gap-6">
+            {/* Brand */}
+            <div className="flex items-center gap-3">
+              {logoUrl ? (
+                <img src={logoUrl} alt={siteName} className="h-7 w-auto object-contain opacity-70" />
+              ) : (
+                <div
+                  className="w-7 h-7 rounded-lg flex items-center justify-center text-white text-xs font-bold"
+                  style={{ backgroundColor: primaryColor }}
+                >
+                  {siteName[0]?.toUpperCase()}
+                </div>
+              )}
+              <span className="font-semibold text-gray-700 text-sm">{siteName}</span>
+            </div>
+
+            {/* Social */}
+            {Object.entries(socialLinks ?? {}).some(([, v]) => !!v) && (
+              <div className="flex items-center gap-3">
+                {Object.entries(socialLinks ?? {}).map(([platform, url]) =>
+                  url ? (
+                    <a
+                      key={platform}
+                      href={url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={SOCIAL_META[platform]?.label ?? platform}
+                      className="w-9 h-9 rounded-lg border border-gray-200 flex items-center justify-center
+                                 text-gray-400 hover:border-gray-400 hover:text-gray-700
+                                 text-xs font-bold transition-all duration-150"
+                    >
+                      {SOCIAL_META[platform]?.icon ?? platform[0].toUpperCase()}
+                    </a>
+                  ) : null,
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Lower footer */}
+        <div className="bg-gray-100">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col sm:flex-row
+                          items-center justify-between gap-2 text-xs text-gray-400">
+            <p>
+              {footerText || `© ${year} ${siteName}. All rights reserved.`}
+            </p>
+            <p>Powered by Dynamic CMS</p>
+          </div>
         </div>
       </footer>
     </div>
