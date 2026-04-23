@@ -64,6 +64,17 @@ model AuditLog {
   admin      Admin    @relation(fields: [adminId], references: [id])
 }
 
+model Category {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  description String?  @db.Text
+  icon        String   @default("🔧")
+  status      String   @default("active")  // active | pending | disabled
+  submittedBy String?  // uid of worker who suggested it (null = admin-created)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
 enum Role {
   superadmin
   editor

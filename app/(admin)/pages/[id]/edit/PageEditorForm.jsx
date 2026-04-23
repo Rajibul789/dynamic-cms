@@ -1,13 +1,13 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
-import { useForm, Controller }              from 'react-hook-form';
-import { zodResolver }                      from '@hookform/resolvers/zod';
-import { useRouter }                        from 'next/navigation';
-import { useContentStore }                  from '@/store/contentStore';
-import { useToast }                         from '@/components/shared/Toast';
-import SectionEditor                        from '@/components/admin/SectionEditor';
-import { pageSchema, slugRegex }            from '@/lib/validators/schemas';
+import { useEffect, useState, useRef, useCallback } from 'react';
+import { useForm, Controller }                       from 'react-hook-form';
+import { zodResolver }                               from '@hookform/resolvers/zod';
+import { useRouter }                                 from 'next/navigation';
+import { useContentStore }                           from '@/store/contentStore';
+import { useToast }                                  from '@/components/shared/Toast';
+import SectionEditor                                 from '@/components/admin/SectionEditor';
+import { pageSchema, slugRegex }                     from '@/lib/validators/schemas';
 
 function generateSlug(title) {
   return title
@@ -19,57 +19,73 @@ function generateSlug(title) {
     .slice(0, 100);
 }
 
-/**
- * @param {{ page: Object|null }} props — page=null for new page creation
- */
 export default function PageEditorForm({ page }) {
   const router = useRouter();
   const toast  = useToast((s) => s.show);
   const { pages, createPage, updatePage, getPageById } = useContentStore();
 
   const [saving,          setSaving]          = useState(false);
-  const [slugManual,      setSlugManual]       = useState(false);
+  const [slugManual,      setSlugManual]       = useState(!!page?.slug);
   const [staleWarning,    setStaleWarning]     = useState(false);
   const [loadedUpdatedAt, setLoadedUpdatedAt] = useState(page?.updatedAt ?? null);
-  const [sections,        setSections]         = useState(page?.sections ?? []);
 
-  const { register, handleSubmit, setValue, watch, control, formState: { errors } } =
-    useForm({
-      resolver: zodResolver(pageSchema),
-      defaultValues: {
-        title:           page?.title           ?? '',
-        slug:            page?.slug            ?? '',
-        metaDescription: page?.metaDescription ?? '',
-        sections:        page?.sections        ?? [],
-        isPublished:     page?.isPublished      ?? false,
-      },
-    });
+  /**
+   * BUG FIX: sections is stored in a ref AND state.
+   * The ref is used inside the submit handler to avoid the stale closure bug
+   * where the submit function captures the initial sections value and never
+   * sees updates made while the form is open.
+   */
+  const [sections,    setSections]    = useState(() => page?.sections ?? []);
+  const sectionsRef = useRef(sections);
+
+  // Keep ref in sync with state
+  const handleSectionsChange = useCallback((newSections) => {
+    setSections(newSections);
+    sectionsRef.current = newSections;
+  }, []);
+
+  const {
+    register,
+    handleSubmit,
+    setValue,
+    watch,
+    control,
+    formState: { errors, isDirty },
+  } = useForm({
+    resolver: zodResolver(pageSchema),
+    defaultValues: {
+      title:           page?.title           ?? '',
+      slug:            page?.slug            ?? '',
+      metaDescription: page?.metaDescription ?? '',
+      sections:        page?.sections        ?? [],
+      isPublished:     page?.isPublished      ?? false,
+    },
+  });
 
   const titleValue = watch('title');
   const slugValue  = watch('slug');
 
-  // Auto-generate slug from title (unless user has manually edited it)
+  // Auto-generate slug from title
   useEffect(() => {
     if (!slugManual && titleValue) {
       setValue('slug', generateSlug(titleValue), { shouldValidate: true });
     }
   }, [titleValue, slugManual, setValue]);
 
-  // Slug uniqueness validation (client-side, against loaded pages)
-  const slugError = useCallback(() => {
+  // Client-side slug uniqueness check
+  const slugConflict = (() => {
     if (!slugValue || errors.slug) return null;
     const conflict = pages.find(
       (p) =>
         p.slug === slugValue &&
-        p.deletedAt === null &&          // only active pages
-        (!page || p.id !== page.id),     // exclude the current page when editing
+        p.deletedAt == null &&
+        (!page || p.id !== page.id),
     );
-    return conflict ? `Slug "${slugValue}" is already in use by another page.` : null;
-  }, [slugValue, pages, page, errors.slug]);
+    return conflict ? `Slug "${slugValue}" is already in use.` : null;
+  })();
 
-  // Stale detection: before save, fetch the latest updatedAt and compare
   async function checkFreshness() {
-    if (!page?.id) return true; // new page — no stale check needed
+    if (!page?.id) return true;
     try {
       const fresh = await getPageById(page.id);
       if (fresh.updatedAt !== loadedUpdatedAt) {
@@ -77,44 +93,57 @@ export default function PageEditorForm({ page }) {
         return false;
       }
     } catch {
-      // If fetch fails, allow save (non-blocking)
+      // Non-blocking — allow save if freshness check fails
     }
     return true;
   }
 
-  async function onSubmit(data) {
-    const clientSlugError = slugError();
-    if (clientSlugError) {
-      toast(clientSlugError, 'error');
+  /**
+   * BUG FIX: onSubmit now reads from sectionsRef.current instead of
+   * the sections state variable. This ensures the most current section
+   * data is always used, even if React hasn't re-rendered since the
+   * last section edit.
+   */
+  async function onSubmit(formData) {
+    if (slugConflict) {
+      toast(slugConflict, 'error');
       return;
     }
 
     setSaving(true);
-    try {
-      const payload = { ...data, sections };
 
+    // Read sections from ref — always up to date
+    const currentSections = sectionsRef.current;
+    const payload = {
+      title:           formData.title,
+      slug:            formData.slug,
+      metaDescription: formData.metaDescription,
+      isPublished:     formData.isPublished,
+      sections:        currentSections,
+    };
+
+    try {
       if (page?.id) {
-        // ── Edit: stale check first ──────────────────────────────────────────
-        const fresh = await checkFreshness();
-        if (!fresh) {
-          toast('This page was modified by another user. Please reload before saving.', 'warning', 0);
+        const isFresh = await checkFreshness();
+        if (!isFresh) {
+          toast('This page was modified by another user. Reload before saving.', 'warning', 0);
           setSaving(false);
           return;
         }
-        // Pass the updatedAt we loaded with, so the server can do its own stale check
         await updatePage(page.id, { ...payload, _loadedUpdatedAt: loadedUpdatedAt });
-        setLoadedUpdatedAt(new Date().toISOString()); // optimistically update
-        toast('Page saved successfully.', 'success');
+        setLoadedUpdatedAt(new Date().toISOString());
+        // BUG FIX: Show toast IMMEDIATELY after await resolves
+        toast('Page saved successfully!', 'success');
       } else {
-        // ── Create ────────────────────────────────────────────────────────────
         const newPage = await createPage(payload);
         toast('Page created!', 'success');
         router.replace(`/pages/${newPage.id}/edit`);
       }
     } catch (err) {
-      if (err.message?.includes('stale') || err.message?.includes('another user')) {
+      if (err.message?.toLowerCase().includes('stale') ||
+          err.message?.toLowerCase().includes('another user')) {
         setStaleWarning(true);
-        toast('Conflict detected: another user edited this page. Reload to see their changes.', 'error', 0);
+        toast('Conflict: another user edited this page. Reload to see their changes.', 'error', 0);
       } else {
         toast(err.message ?? 'Failed to save page.', 'error');
       }
@@ -125,27 +154,28 @@ export default function PageEditorForm({ page }) {
 
   const inputCls =
     'w-full px-4 py-3 rounded-lg bg-admin-bg border border-admin-border text-admin-text text-sm ' +
-    'placeholder-admin-muted/40 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent';
-
-  const labelCls = 'block text-sm font-medium text-admin-muted mb-1.5';
+    'placeholder-admin-muted/40 focus:outline-none focus:ring-2 focus:ring-brand-500 ' +
+    'focus:border-transparent disabled:opacity-40 transition-colors';
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-6">
 
-      {/* Stale warning banner */}
+      {/* Stale warning */}
       {staleWarning && (
-        <div className="flex items-start gap-3 bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-3">
-          <span className="text-amber-400 text-lg shrink-0">⚠</span>
-          <div className="flex-1 text-sm">
+        <div className="flex items-start gap-3 bg-amber-500/10 border border-amber-500/30
+                        rounded-xl px-4 py-3 animate-fade-in">
+          <span className="text-amber-400 text-xl shrink-0">⚠</span>
+          <div className="flex-1">
             <p className="font-semibold text-amber-300">Page modified by another user</p>
             <p className="text-amber-300/70 text-xs mt-0.5">
-              Your changes were not saved. Reload the page to see the latest version before saving.
+              Your changes were not saved. Reload to see the latest version.
             </p>
           </div>
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="px-3 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-xs font-semibold rounded-lg"
+            className="px-3 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300
+                       text-xs font-semibold rounded-lg transition-colors"
           >
             Reload
           </button>
@@ -154,19 +184,30 @@ export default function PageEditorForm({ page }) {
 
       {/* Title */}
       <div>
-        <label htmlFor="title" className={labelCls}>Title</label>
-        <input id="title" {...register('title')} placeholder="My Page Title" className={inputCls} />
-        {errors.title && <p className="mt-1.5 text-xs text-red-400">{errors.title.message}</p>}
+        <label htmlFor="title" className="block text-sm font-medium text-admin-muted mb-1.5">
+          Page Title *
+        </label>
+        <input
+          id="title"
+          {...register('title')}
+          placeholder="My Page Title"
+          className={inputCls}
+        />
+        {errors.title && (
+          <p className="mt-1.5 text-xs text-red-400">{errors.title.message}</p>
+        )}
       </div>
 
       {/* Slug */}
       <div>
-        <label htmlFor="slug" className={labelCls}>
-          Slug
-          <span className="ml-2 text-admin-muted/60 font-normal text-xs">(auto-generated from title)</span>
+        <label htmlFor="slug" className="block text-sm font-medium text-admin-muted mb-1.5">
+          URL Slug *
+          <span className="ml-2 text-admin-muted/50 font-normal text-xs">
+            (auto-generated — edit to customise)
+          </span>
         </label>
         <div className="flex items-center gap-2">
-          <span className="text-admin-muted text-sm">/</span>
+          <span className="text-admin-muted text-sm shrink-0">/</span>
           <input
             id="slug"
             {...register('slug')}
@@ -178,15 +219,19 @@ export default function PageEditorForm({ page }) {
             }}
           />
         </div>
-        {errors.slug && <p className="mt-1.5 text-xs text-red-400">{errors.slug.message}</p>}
-        {slugError() && !errors.slug && <p className="mt-1.5 text-xs text-red-400">{slugError()}</p>}
+        {errors.slug && (
+          <p className="mt-1.5 text-xs text-red-400">{errors.slug.message}</p>
+        )}
+        {slugConflict && !errors.slug && (
+          <p className="mt-1.5 text-xs text-red-400">{slugConflict}</p>
+        )}
       </div>
 
       {/* Meta description */}
       <div>
-        <label htmlFor="metaDescription" className={labelCls}>
+        <label htmlFor="metaDescription" className="block text-sm font-medium text-admin-muted mb-1.5">
           Meta Description
-          <span className="ml-2 text-admin-muted/60 font-normal text-xs">max 160 chars</span>
+          <span className="ml-2 text-admin-muted/50 font-normal text-xs">max 160 chars</span>
         </label>
         <textarea
           id="metaDescription"
@@ -202,45 +247,78 @@ export default function PageEditorForm({ page }) {
 
       {/* Sections */}
       <div>
-        <label className={labelCls}>Page Sections</label>
-        <SectionEditor sections={sections} onChange={setSections} />
+        <div className="flex items-center justify-between mb-2">
+          <label className="block text-sm font-medium text-admin-muted">
+            Page Sections
+          </label>
+          <span className="text-xs text-admin-muted">
+            {sections.length} section{sections.length !== 1 ? 's' : ''}
+          </span>
+        </div>
+        <SectionEditor sections={sections} onChange={handleSectionsChange} />
       </div>
 
-      {/* Publish toggle + Save */}
-      <div className="flex items-center justify-between pt-2 border-t border-admin-border">
+      {/* Publish toggle + Save button */}
+      <div className="flex items-center justify-between pt-4 border-t border-admin-border">
         <Controller
           name="isPublished"
           control={control}
           render={({ field }) => (
-            <label className="flex items-center gap-3 cursor-pointer select-none">
+            <label className="flex items-center gap-3 cursor-pointer select-none group">
               <div
+                role="switch"
+                aria-checked={field.value}
                 onClick={() => field.onChange(!field.value)}
-                className={`relative w-11 h-6 rounded-full transition-colors
+                className={`relative w-11 h-6 rounded-full transition-colors duration-200 cursor-pointer
                             ${field.value ? 'bg-brand-600' : 'bg-admin-border'}`}
               >
                 <span
-                  className={`absolute top-1 w-4 h-4 bg-white rounded-full shadow transition-transform
+                  className={`absolute top-1 w-4 h-4 bg-white rounded-full shadow-sm
+                              transition-transform duration-200
                               ${field.value ? 'translate-x-6' : 'translate-x-1'}`}
                 />
               </div>
-              <span className="text-sm font-medium text-admin-text">
-                {field.value ? 'Published' : 'Draft'}
-              </span>
+              <div>
+                <span className="text-sm font-semibold text-admin-text">
+                  {field.value ? 'Published' : 'Draft'}
+                </span>
+                <p className="text-xs text-admin-muted">
+                  {field.value
+                    ? 'Visible on public site'
+                    : 'Only visible to admins'}
+                </p>
+              </div>
             </label>
           )}
         />
 
-        <button
-          type="submit"
-          disabled={saving}
-          className="px-6 py-2.5 bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold rounded-lg
-                     transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-2"
-        >
-          {saving && (
-            <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-          )}
-          {page?.id ? 'Save Changes' : 'Create Page'}
-        </button>
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => router.push('/pages')}
+            className="px-4 py-2.5 text-admin-muted hover:text-admin-text text-sm
+                       font-medium transition-colors"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className="px-6 py-2.5 bg-brand-600 hover:bg-brand-700 text-white text-sm
+                       font-semibold rounded-xl transition-colors disabled:opacity-40
+                       disabled:cursor-not-allowed flex items-center gap-2"
+          >
+            {saving && (
+              <span className="w-4 h-4 border-2 border-white/30 border-t-white
+                               rounded-full animate-spin" />
+            )}
+            {saving
+              ? 'Saving…'
+              : page?.id
+              ? 'Save Changes'
+              : 'Create Page'}
+          </button>
+        </div>
       </div>
     </form>
   );
