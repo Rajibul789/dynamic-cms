@@ -6,26 +6,27 @@ import { zodResolver }          from '@hookform/resolvers/zod';
 import { useContentStore }      from '@/store/contentStore';
 import { useToast }             from '@/components/shared/Toast';
 import { useConfirm }           from '@/components/shared/ConfirmDialog';
-import { categorySchema }       from '@/lib/validators/schemas';
 import LoadingSpinner           from '@/components/shared/LoadingSpinner';
+import { categorySchema }       from '@/lib/validators/schemas';
 
 const STATUS_STYLES = {
   active:   'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
-  pending:  'bg-amber-500/10  text-amber-400  border-amber-500/20',
-  disabled: 'bg-gray-500/10  text-gray-400   border-gray-500/20',
+  pending:  'bg-amber-500/10   text-amber-400   border-amber-500/20',
+  disabled: 'bg-gray-500/10   text-gray-400    border-gray-500/20',
 };
 
-const STATUS_LABELS = {
-  active:   'Active',
-  pending:  'Pending Approval',
-  disabled: 'Disabled',
-};
+const ICON_SUGGESTIONS = [
+  '🔧', '🏠', '🚗', '🌿', '💻', '🎨', '🔌', '🚿',
+  '🔑', '🧹', '📦', '🍕', '💇', '🐾', '🏋️', '🛒',
+];
 
-const COMMON_ICONS = ['🔧', '🏠', '🚗', '🌿', '💻', '🎨', '🔌', '🚿', '🔑', '🧹', '📦', '🍕', '💇', '🐾', '🏋️'];
+// ── Category form (used for both add and edit) ─────────────────────────────
 
-function CategoryForm({ initial, onSave, onCancel, loading }) {
+function CategoryForm({ initial, onSave, onCancel, saving }) {
   const { register, handleSubmit, setValue, watch, formState: { errors } } = useForm({
-    resolver: zodResolver(categorySchema.pick({ name: true, description: true, icon: true, status: true })),
+    resolver: zodResolver(
+      categorySchema.pick({ name: true, description: true, icon: true, status: true }),
+    ),
     defaultValues: {
       name:        initial?.name        ?? '',
       description: initial?.description ?? '',
@@ -37,8 +38,8 @@ function CategoryForm({ initial, onSave, onCancel, loading }) {
   const selectedIcon = watch('icon');
 
   const inputCls =
-    'w-full px-4 py-3 rounded-lg bg-admin-bg border border-admin-border text-admin-text text-sm ' +
-    'focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent transition-colors';
+    'w-full px-4 py-3 rounded-lg bg-admin-bg border border-admin-border text-admin-text ' +
+    'text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent';
 
   return (
     <form onSubmit={handleSubmit(onSave)} className="space-y-4">
@@ -46,16 +47,16 @@ function CategoryForm({ initial, onSave, onCancel, loading }) {
       <div>
         <label className="block text-sm font-medium text-admin-muted mb-2">Icon</label>
         <div className="flex flex-wrap gap-2 mb-2">
-          {COMMON_ICONS.map((emoji) => (
+          {ICON_SUGGESTIONS.map((emoji) => (
             <button
               key={emoji}
               type="button"
               onClick={() => setValue('icon', emoji)}
-              className={`w-10 h-10 rounded-xl text-xl flex items-center justify-center
-                          border-2 transition-colors
+              className={`w-10 h-10 rounded-xl text-xl flex items-center justify-center border-2
+                          transition-colors
                           ${selectedIcon === emoji
                             ? 'border-brand-500 bg-brand-600/15'
-                            : 'border-admin-border bg-admin-bg hover:border-brand-500/50'}`}
+                            : 'border-admin-border hover:border-brand-500/50'}`}
             >
               {emoji}
             </button>
@@ -64,7 +65,7 @@ function CategoryForm({ initial, onSave, onCancel, loading }) {
         <input
           {...register('icon')}
           placeholder="Or type any emoji"
-          className={`${inputCls} max-w-32`}
+          className={`${inputCls} max-w-[160px]`}
         />
       </div>
 
@@ -90,25 +91,27 @@ function CategoryForm({ initial, onSave, onCancel, loading }) {
         />
       </div>
 
-      {/* Status */}
-      <div>
-        <label className="block text-sm font-medium text-admin-muted mb-1.5">Status</label>
-        <select {...register('status')} className={inputCls}>
-          <option value="active">Active</option>
-          <option value="pending">Pending Approval</option>
-          <option value="disabled">Disabled</option>
-        </select>
-      </div>
+      {/* Status (only shown in edit mode) */}
+      {initial && (
+        <div>
+          <label className="block text-sm font-medium text-admin-muted mb-1.5">Status</label>
+          <select {...register('status')} className={inputCls}>
+            <option value="active">Active</option>
+            <option value="pending">Pending Approval</option>
+            <option value="disabled">Disabled</option>
+          </select>
+        </div>
+      )}
 
       <div className="flex gap-3 pt-2">
         <button
           type="submit"
-          disabled={loading}
+          disabled={saving}
           className="flex-1 py-2.5 bg-brand-600 hover:bg-brand-700 text-white text-sm
                      font-semibold rounded-xl transition-colors disabled:opacity-40
                      flex items-center justify-center gap-2"
         >
-          {loading && (
+          {saving && (
             <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
           )}
           {initial ? 'Update Category' : 'Add Category'}
@@ -116,7 +119,7 @@ function CategoryForm({ initial, onSave, onCancel, loading }) {
         <button
           type="button"
           onClick={onCancel}
-          className="px-4 py-2.5 text-admin-muted hover:text-admin-text text-sm
+          className="px-5 py-2.5 text-admin-muted hover:text-admin-text text-sm
                      font-medium transition-colors"
         >
           Cancel
@@ -125,6 +128,8 @@ function CategoryForm({ initial, onSave, onCancel, loading }) {
     </form>
   );
 }
+
+// ── Main page ──────────────────────────────────────────────────────────────
 
 export default function CategoriesPage() {
   const {
@@ -141,15 +146,17 @@ export default function CategoriesPage() {
   const toast   = useToast((s) => s.show);
   const confirm = useConfirm((s) => s.confirm);
 
-  const [showAddForm,    setShowAddForm]    = useState(false);
-  const [editingId,      setEditingId]      = useState(null);
-  const [formLoading,    setFormLoading]    = useState(false);
-  const [activeTab,      setActiveTab]      = useState('active'); // 'active' | 'pending' | 'all'
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [editingId,   setEditingId]   = useState(null);
+  const [formSaving,  setFormSaving]  = useState(false);
+  const [activeTab,   setActiveTab]   = useState('active');
 
   useEffect(() => {
     subscribeCategories();
     return () => unsubscribeCategories();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const pendingCount  = categories.filter((c) => c.status === 'pending').length;
 
   const filtered = categories.filter((c) => {
     if (activeTab === 'all')     return true;
@@ -157,38 +164,36 @@ export default function CategoriesPage() {
     return c.status === 'active';
   });
 
-  const pendingCount = categories.filter((c) => c.status === 'pending').length;
-
   async function handleAdd(data) {
-    setFormLoading(true);
+    setFormSaving(true);
     try {
       await createCategory({ ...data, status: 'active' });
-      toast(`Category "${data.name}" created.`, 'success');
+      toast(`Category "${data.name}" added.`, 'success');
       setShowAddForm(false);
     } catch (err) {
-      toast(err.message ?? 'Failed to create category.', 'error');
+      toast(err.message ?? 'Failed to add category.', 'error');
     } finally {
-      setFormLoading(false);
+      setFormSaving(false);
     }
   }
 
   async function handleEdit(id, data) {
-    setFormLoading(true);
+    setFormSaving(true);
     try {
       await updateCategory(id, data);
       toast('Category updated.', 'success');
       setEditingId(null);
     } catch (err) {
-      toast(err.message ?? 'Failed to update category.', 'error');
+      toast(err.message ?? 'Update failed.', 'error');
     } finally {
-      setFormLoading(false);
+      setFormSaving(false);
     }
   }
 
   async function handleDelete(category) {
     const ok = await confirm(
       `Delete "${category.name}"?`,
-      'This will permanently remove the category. Workers using this category will need to be reassigned.',
+      'This is permanent and cannot be undone.',
     );
     if (!ok) return;
     try {
@@ -220,7 +225,7 @@ export default function CategoriesPage() {
             {pendingCount > 0 && (
               <span className="ml-2 px-2 py-0.5 rounded-full text-xs font-semibold
                                bg-amber-500/20 text-amber-400 border border-amber-500/20">
-                {pendingCount} pending approval
+                {pendingCount} pending
               </span>
             )}
           </p>
@@ -246,7 +251,7 @@ export default function CategoriesPage() {
           <CategoryForm
             onSave={handleAdd}
             onCancel={() => setShowAddForm(false)}
-            loading={formLoading}
+            saving={formSaving}
           />
         </div>
       )}
@@ -255,7 +260,7 @@ export default function CategoriesPage() {
       <div className="flex gap-1 bg-admin-bg border border-admin-border rounded-xl p-1 w-fit">
         {[
           { id: 'active',  label: 'Active'  },
-          { id: 'pending', label: `Pending${pendingCount > 0 ? ` (${pendingCount})` : ''}` },
+          { id: 'pending', label: pendingCount > 0 ? `Pending (${pendingCount})` : 'Pending' },
           { id: 'all',     label: 'All'     },
         ].map(({ id, label }) => (
           <button
@@ -281,17 +286,15 @@ export default function CategoriesPage() {
       {/* Empty state */}
       {!categoriesLoading && filtered.length === 0 && (
         <div className="bg-admin-card border border-admin-border rounded-2xl p-12 text-center">
-          <div className="text-5xl mb-4">🗂</div>
+          <p className="text-5xl mb-4">🗂</p>
           <p className="text-admin-muted font-medium">
-            {activeTab === 'pending'
-              ? 'No pending categories'
-              : 'No categories yet'}
+            {activeTab === 'pending' ? 'No pending categories' : 'No categories yet'}
           </p>
-          {activeTab !== 'pending' && (
+          {activeTab === 'active' && (
             <button
               onClick={() => setShowAddForm(true)}
               className="mt-4 px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white
-                         text-sm font-semibold rounded-lg transition-colors"
+                         text-sm font-semibold rounded-xl transition-colors"
             >
               Add your first category
             </button>
@@ -305,6 +308,7 @@ export default function CategoriesPage() {
           {filtered.map((category) => (
             <div key={category.id}>
               {editingId === category.id ? (
+                /* Inline edit form */
                 <div className="bg-admin-card border border-brand-500/30 rounded-2xl p-5 animate-fade-in">
                   <h3 className="text-sm font-semibold text-admin-text mb-4">
                     Edit: {category.name}
@@ -313,17 +317,17 @@ export default function CategoriesPage() {
                     initial={category}
                     onSave={(data) => handleEdit(category.id, data)}
                     onCancel={() => setEditingId(null)}
-                    loading={formLoading}
+                    saving={formSaving}
                   />
                 </div>
               ) : (
+                /* Category card */
                 <div className="group bg-admin-card border border-admin-border rounded-2xl p-5
                                 hover:border-white/10 hover:shadow-card-hover
                                 transition-all duration-200">
-                  {/* Category header */}
                   <div className="flex items-start gap-4 mb-4">
                     <div className="w-12 h-12 rounded-2xl bg-brand-600/15 border border-brand-500/20
-                                    flex items-center justify-center text-2xl shrink-0 flex-shrink-0">
+                                    flex items-center justify-center text-2xl shrink-0">
                       {category.icon ?? '🔧'}
                     </div>
                     <div className="flex-1 min-w-0">
@@ -336,25 +340,23 @@ export default function CategoriesPage() {
                     </div>
                   </div>
 
-                  {/* Status + submitted by */}
                   <div className="flex items-center gap-2 mb-4">
                     <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border
                                       ${STATUS_STYLES[category.status] ?? STATUS_STYLES.active}`}>
-                      {STATUS_LABELS[category.status] ?? category.status}
+                      {category.status === 'active'   ? 'Active'            : ''}
+                      {category.status === 'pending'  ? 'Pending Approval'  : ''}
+                      {category.status === 'disabled' ? 'Disabled'          : ''}
                     </span>
                     {category.submittedBy && category.status === 'pending' && (
-                      <span className="text-xs text-admin-muted">
-                        Submitted by worker
-                      </span>
+                      <span className="text-xs text-admin-muted">Worker suggestion</span>
                     )}
                   </div>
 
-                  {/* Actions */}
                   <div className="flex items-center gap-2 flex-wrap">
                     {category.status === 'pending' && (
                       <button
                         onClick={() => handleApprove(category)}
-                        className="flex-1 py-2 text-xs font-semibold rounded-lg
+                        className="flex-1 py-2 text-xs font-semibold rounded-xl
                                    bg-emerald-500/15 border border-emerald-500/30 text-emerald-400
                                    hover:bg-emerald-500/25 transition-colors"
                       >
@@ -363,7 +365,7 @@ export default function CategoriesPage() {
                     )}
                     <button
                       onClick={() => setEditingId(category.id)}
-                      className="flex-1 py-2 text-xs font-medium rounded-lg bg-admin-bg
+                      className="flex-1 py-2 text-xs font-medium rounded-xl bg-admin-bg
                                  border border-admin-border text-admin-muted
                                  hover:border-brand-500/50 hover:text-brand-400 transition-colors"
                     >
@@ -371,7 +373,7 @@ export default function CategoriesPage() {
                     </button>
                     <button
                       onClick={() => handleDelete(category)}
-                      className="py-2 px-3 text-xs font-medium rounded-lg bg-admin-bg
+                      className="py-2 px-3 text-xs font-medium rounded-xl bg-admin-bg
                                  border border-admin-border text-red-400/70
                                  hover:border-red-500/50 hover:text-red-400 transition-colors"
                     >

@@ -19,6 +19,10 @@ function generateSlug(title) {
     .slice(0, 100);
 }
 
+/**
+ * @param {{ page: Object | null }} props
+ * page = null for new page creation
+ */
 export default function PageEditorForm({ page }) {
   const router = useRouter();
   const toast  = useToast((s) => s.show);
@@ -30,37 +34,34 @@ export default function PageEditorForm({ page }) {
   const [loadedUpdatedAt, setLoadedUpdatedAt] = useState(page?.updatedAt ?? null);
 
   /**
-   * BUG FIX: sections is stored in a ref AND state.
-   * The ref is used inside the submit handler to avoid the stale closure bug
-   * where the submit function captures the initial sections value and never
-   * sees updates made while the form is open.
+   * BUG FIX (Bug 1): The root cause of "sections not saving" is a React
+   * stale closure. When react-hook-form calls onSubmit, it captures the
+   * sections value from the time the form was initialized — not the current
+   * value after the user has added/edited sections.
+   *
+   * Fix: Store sections in BOTH useState (for rendering) and useRef (for
+   * the submit handler). The ref is always current regardless of closures.
    */
-  const [sections,    setSections]    = useState(() => page?.sections ?? []);
-  const sectionsRef = useRef(sections);
+  const [sections,    setSections]    = useState(page?.sections ?? []);
+  const sectionsRef                   = useRef(page?.sections ?? []);
 
-  // Keep ref in sync with state
+  // Keep ref synchronized with state on every change
   const handleSectionsChange = useCallback((newSections) => {
     setSections(newSections);
-    sectionsRef.current = newSections;
+    sectionsRef.current = newSections; // Ref update is synchronous — no stale closure
   }, []);
 
-  const {
-    register,
-    handleSubmit,
-    setValue,
-    watch,
-    control,
-    formState: { errors, isDirty },
-  } = useForm({
-    resolver: zodResolver(pageSchema),
-    defaultValues: {
-      title:           page?.title           ?? '',
-      slug:            page?.slug            ?? '',
-      metaDescription: page?.metaDescription ?? '',
-      sections:        page?.sections        ?? [],
-      isPublished:     page?.isPublished      ?? false,
-    },
-  });
+  const { register, handleSubmit, setValue, watch, control, formState: { errors } } =
+    useForm({
+      resolver: zodResolver(pageSchema),
+      defaultValues: {
+        title:           page?.title           ?? '',
+        slug:            page?.slug            ?? '',
+        metaDescription: page?.metaDescription ?? '',
+        sections:        [],      // Sections are managed via sectionsRef, not RHF
+        isPublished:     page?.isPublished      ?? false,
+      },
+    });
 
   const titleValue = watch('title');
   const slugValue  = watch('slug');
@@ -99,10 +100,13 @@ export default function PageEditorForm({ page }) {
   }
 
   /**
-   * BUG FIX: onSubmit now reads from sectionsRef.current instead of
-   * the sections state variable. This ensures the most current section
-   * data is always used, even if React hasn't re-rendered since the
-   * last section edit.
+   * BUG FIX (Bug 1): Read from sectionsRef.current — NOT from the sections
+   * state variable. The state variable is stale inside this callback due to
+   * how React closures work with react-hook-form's handleSubmit wrapper.
+   * sectionsRef.current is always the latest value.
+   *
+   * BUG FIX (Bug 3): Toast is called immediately after await resolves —
+   * no additional async operations between the save and the toast.
    */
   async function onSubmit(formData) {
     if (slugConflict) {
@@ -112,12 +116,13 @@ export default function PageEditorForm({ page }) {
 
     setSaving(true);
 
-    // Read sections from ref — always up to date
+    // Read from ref — always current, never stale
     const currentSections = sectionsRef.current;
+
     const payload = {
       title:           formData.title,
       slug:            formData.slug,
-      metaDescription: formData.metaDescription,
+      metaDescription: formData.metaDescription ?? '',
       isPublished:     formData.isPublished,
       sections:        currentSections,
     };
@@ -126,13 +131,14 @@ export default function PageEditorForm({ page }) {
       if (page?.id) {
         const isFresh = await checkFreshness();
         if (!isFresh) {
-          toast('This page was modified by another user. Reload before saving.', 'warning', 0);
+          // Toast immediately on conflict detection
+          toast('Page was modified by another user. Reload before saving.', 'warning', 0);
           setSaving(false);
           return;
         }
         await updatePage(page.id, { ...payload, _loadedUpdatedAt: loadedUpdatedAt });
         setLoadedUpdatedAt(new Date().toISOString());
-        // BUG FIX: Show toast IMMEDIATELY after await resolves
+        // Toast fires immediately after the save completes (Bug 3 fix)
         toast('Page saved successfully!', 'success');
       } else {
         const newPage = await createPage(payload);
@@ -143,7 +149,7 @@ export default function PageEditorForm({ page }) {
       if (err.message?.toLowerCase().includes('stale') ||
           err.message?.toLowerCase().includes('another user')) {
         setStaleWarning(true);
-        toast('Conflict: another user edited this page. Reload to see their changes.', 'error', 0);
+        toast('Conflict: reload the page before saving.', 'error', 0);
       } else {
         toast(err.message ?? 'Failed to save page.', 'error');
       }
@@ -153,14 +159,14 @@ export default function PageEditorForm({ page }) {
   }
 
   const inputCls =
-    'w-full px-4 py-3 rounded-lg bg-admin-bg border border-admin-border text-admin-text text-sm ' +
-    'placeholder-admin-muted/40 focus:outline-none focus:ring-2 focus:ring-brand-500 ' +
+    'w-full px-4 py-3 rounded-lg bg-admin-bg border border-admin-border text-admin-text ' +
+    'text-sm placeholder-admin-muted/40 focus:outline-none focus:ring-2 focus:ring-brand-500 ' +
     'focus:border-transparent disabled:opacity-40 transition-colors';
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-6">
 
-      {/* Stale warning */}
+      {/* Stale warning banner */}
       {staleWarning && (
         <div className="flex items-start gap-3 bg-amber-500/10 border border-amber-500/30
                         rounded-xl px-4 py-3 animate-fade-in">
@@ -174,8 +180,8 @@ export default function PageEditorForm({ page }) {
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="px-3 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300
-                       text-xs font-semibold rounded-lg transition-colors"
+            className="px-3 py-1.5 bg-amber-500/20 hover:bg-amber-500/30
+                       text-amber-300 text-xs font-semibold rounded-lg transition-colors"
           >
             Reload
           </button>
@@ -203,7 +209,7 @@ export default function PageEditorForm({ page }) {
         <label htmlFor="slug" className="block text-sm font-medium text-admin-muted mb-1.5">
           URL Slug *
           <span className="ml-2 text-admin-muted/50 font-normal text-xs">
-            (auto-generated — edit to customise)
+            auto-generated from title
           </span>
         </label>
         <div className="flex items-center gap-2">
@@ -247,7 +253,7 @@ export default function PageEditorForm({ page }) {
 
       {/* Sections */}
       <div>
-        <div className="flex items-center justify-between mb-2">
+        <div className="flex items-center justify-between mb-3">
           <label className="block text-sm font-medium text-admin-muted">
             Page Sections
           </label>
@@ -255,21 +261,26 @@ export default function PageEditorForm({ page }) {
             {sections.length} section{sections.length !== 1 ? 's' : ''}
           </span>
         </div>
+        {/*
+          SectionEditor calls onChange with the updated sections array.
+          We pass handleSectionsChange which updates BOTH state (for render)
+          and ref (for the submit handler). This is the core Bug 1 fix.
+        */}
         <SectionEditor sections={sections} onChange={handleSectionsChange} />
       </div>
 
-      {/* Publish toggle + Save button */}
+      {/* Publish toggle + Save */}
       <div className="flex items-center justify-between pt-4 border-t border-admin-border">
         <Controller
           name="isPublished"
           control={control}
           render={({ field }) => (
-            <label className="flex items-center gap-3 cursor-pointer select-none group">
+            <label className="flex items-center gap-3 cursor-pointer select-none">
               <div
                 role="switch"
                 aria-checked={field.value}
                 onClick={() => field.onChange(!field.value)}
-                className={`relative w-11 h-6 rounded-full transition-colors duration-200 cursor-pointer
+                className={`relative w-11 h-6 rounded-full cursor-pointer transition-colors duration-200
                             ${field.value ? 'bg-brand-600' : 'bg-admin-border'}`}
               >
                 <span
@@ -283,9 +294,7 @@ export default function PageEditorForm({ page }) {
                   {field.value ? 'Published' : 'Draft'}
                 </span>
                 <p className="text-xs text-admin-muted">
-                  {field.value
-                    ? 'Visible on public site'
-                    : 'Only visible to admins'}
+                  {field.value ? 'Visible on public site' : 'Only visible to admins'}
                 </p>
               </div>
             </label>
@@ -312,11 +321,7 @@ export default function PageEditorForm({ page }) {
               <span className="w-4 h-4 border-2 border-white/30 border-t-white
                                rounded-full animate-spin" />
             )}
-            {saving
-              ? 'Saving…'
-              : page?.id
-              ? 'Save Changes'
-              : 'Create Page'}
+            {saving ? 'Saving…' : page?.id ? 'Save Changes' : 'Create Page'}
           </button>
         </div>
       </div>

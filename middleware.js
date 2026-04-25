@@ -6,7 +6,7 @@ import { verifyAccessToken } from '@/lib/auth/jwt';
  * These match the actual URL paths produced by the (admin) route group
  * (route group names never appear in URLs).
  */
-const PROTECTED = ['/dashboard', '/pages', '/media', '/settings'];
+const PROTECTED = ['/dashboard', '/pages', '/media', '/settings', '/categories'];
 
 /**
  * URL prefixes that are always public — even if they happen to share
@@ -81,5 +81,9 @@ export const config = {
     '/pages/:path*',
     '/media/:path*',
     '/settings/:path*',
+    '/categories/:path*',
   ],
 };
+
+// In ADMIN_PREFIXES:
+const ADMIN_PREFIXES = ['/dashboard', '/pages', '/media', '/settings', '/categories'];

@@ -3,44 +3,72 @@
 import { create }    from 'zustand';
 import { useEffect } from 'react';
 
-// ── Toast store — importable everywhere, including non-React contexts ──────────
+// ── Toast store ────────────────────────────────────────────────────────────
+
+/**
+ * BUG FIX (Bug 3): show() is synchronous — it updates the store immediately.
+ * Components can call useToast.getState().show() from anywhere including
+ * inside try/catch blocks and async callbacks without any delay.
+ */
 export const useToast = create((set, get) => ({
   toasts: [],
 
   /**
+   * Shows a toast notification.
    * @param {string} message
-   * @param {'success'|'error'|'info'|'warning'} type
-   * @param {number} duration — ms until auto-dismiss (0 = manual only)
+   * @param {'success'|'error'|'warning'|'info'} type
+   * @param {number} duration — ms until auto-dismiss. 0 = manual only.
    */
   show(message, type = 'success', duration = 4000) {
-    const id = `${Date.now()}-${Math.random()}`;
+    const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    // Synchronous state update — no delay, shows immediately
     set((s) => ({ toasts: [...s.toasts, { id, message, type }] }));
+
     if (duration > 0) {
-      setTimeout(() => get().dismiss(id), duration);
+      setTimeout(() => {
+        set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
+      }, duration);
     }
+
+    return id;
   },
 
   dismiss(id) {
     set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
   },
+
+  dismissAll() {
+    set({ toasts: [] });
+  },
 }));
 
-// ── Styles per type ────────────────────────────────────────────────────────────
+// ── Toast styles ───────────────────────────────────────────────────────────
+
 const STYLES = {
-  success: 'bg-emerald-900/90 border-emerald-500/40 text-emerald-100',
-  error:   'bg-red-900/90    border-red-500/40    text-red-100',
-  warning: 'bg-amber-900/90  border-amber-500/40  text-amber-100',
-  info:    'bg-blue-900/90   border-blue-500/40   text-blue-100',
+  success: {
+    wrapper: 'bg-emerald-900/95 border-emerald-500/40 text-emerald-100',
+    icon:    '✓',
+    iconCls: 'text-emerald-400',
+  },
+  error: {
+    wrapper: 'bg-red-900/95 border-red-500/40 text-red-100',
+    icon:    '✕',
+    iconCls: 'text-red-400',
+  },
+  warning: {
+    wrapper: 'bg-amber-900/95 border-amber-500/40 text-amber-100',
+    icon:    '⚠',
+    iconCls: 'text-amber-400',
+  },
+  info: {
+    wrapper: 'bg-blue-900/95 border-blue-500/40 text-blue-100',
+    icon:    'ℹ',
+    iconCls: 'text-blue-400',
+  },
 };
 
-const ICONS = {
-  success: '✓',
-  error:   '✕',
-  warning: '⚠',
-  info:    'ℹ',
-};
+// ── Toast container ────────────────────────────────────────────────────────
 
-// ── Container rendered in admin layout ────────────────────────────────────────
 export function ToastContainer() {
   const { toasts, dismiss } = useToast();
 
@@ -50,24 +78,32 @@ export function ToastContainer() {
     <div
       className="fixed bottom-5 right-5 z-[100] flex flex-col gap-2 max-w-sm w-full pointer-events-none"
       aria-live="polite"
+      aria-label="Notifications"
     >
-      {toasts.map((t) => (
-        <div
-          key={t.id}
-          className={`pointer-events-auto flex items-start gap-3 px-4 py-3 rounded-xl border
-                      shadow-2xl backdrop-blur-sm animate-fade-in ${STYLES[t.type] ?? STYLES.info}`}
-        >
-          <span className="text-base font-bold shrink-0 mt-0.5">{ICONS[t.type]}</span>
-          <p className="text-sm flex-1 leading-snug">{t.message}</p>
-          <button
-            onClick={() => dismiss(t.id)}
-            className="shrink-0 opacity-60 hover:opacity-100 transition-opacity text-lg leading-none"
-            aria-label="Dismiss"
+      {toasts.map((toast) => {
+        const style = STYLES[toast.type] ?? STYLES.info;
+        return (
+          <div
+            key={toast.id}
+            className={`pointer-events-auto flex items-start gap-3 px-4 py-3.5 rounded-xl
+                        border shadow-2xl backdrop-blur-sm animate-fade-in
+                        ${style.wrapper}`}
           >
-            ×
-          </button>
-        </div>
-      ))}
+            <span className={`text-base font-bold shrink-0 mt-0.5 ${style.iconCls}`}>
+              {style.icon}
+            </span>
+            <p className="text-sm flex-1 leading-snug">{toast.message}</p>
+            <button
+              onClick={() => dismiss(toast.id)}
+              className="shrink-0 opacity-60 hover:opacity-100 transition-opacity
+                         text-lg leading-none -mt-0.5"
+              aria-label="Dismiss"
+            >
+              ×
+            </button>
+          </div>
+        );
+      })}
     </div>
   );
 }

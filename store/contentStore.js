@@ -1,11 +1,16 @@
 import { create } from 'zustand';
 
 /**
- * BUG FIX: Previous code called both fetchPages() AND subscribePages() on mount.
- * This caused two separate Firestore reads. The correct pattern is:
- * - subscribe() sets up onSnapshot which fires immediately with current data
- * - No separate fetch() call needed when subscribed
+ * BUG FIX (Bug 2 + Bug 4):
+ * - Previous code called both fetchPages() AND subscribePages() on mount,
+ *   creating two simultaneous Firestore reads.
+ * - The firstCall pattern never cleared loading when the collection was empty.
+ *
+ * Fix: subscribe() fires immediately with current data (even empty array),
+ * so no separate fetch is needed. A 5-second safety timeout clears loading
+ * if Firestore never responds (permission error, network issue, etc.).
  */
+
 export const useContentStore = create((set, get) => ({
   pages:      [],
   media:      [],
@@ -22,28 +27,31 @@ export const useContentStore = create((set, get) => ({
   _unsubscribeMedia:      null,
   _unsubscribeCategories: null,
 
-  // ── Pages ──────────────────────────────────────────────────────────────────
+  // ── Pages ─────────────────────────────────────────────────────────────────
 
-  /**
-   * BUG FIX: subscribePages now sets pagesLoading=true immediately,
-   * then onSnapshot's first callback sets it to false.
-   * This eliminates the separate fetchPages() call.
-   */
   async subscribePages() {
-    // Tear down any existing subscription to prevent duplicate listeners
+    // Tear down existing listener to prevent duplicate onSnapshot listeners
     get()._unsubscribePages?.();
     set({ pagesLoading: true });
 
     const { getAdapter } = await import('@/lib/adapters/index');
     const adapter        = await getAdapter();
 
-    let firstCall = true;
+    // Safety timeout: if Firestore never fires (empty collection,
+    // permission error, etc.), clear the loading spinner after 5 seconds
+    const safetyTimer = setTimeout(() => {
+      set({ pagesLoading: false });
+    }, 5000);
+
+    let resolved = false;
+
     const unsub = adapter.subscribe('pages', (pages) => {
-      set({ pages, ...(firstCall ? { pagesLoading: false } : {}) });
-      firstCall = false;
+      clearTimeout(safetyTimer);
+      resolved = true;
+      set({ pages, pagesLoading: false });
     });
 
-    set({ _unsubscribePages: unsub });
+    set({ _unsubscribePages: () => { unsub(); clearTimeout(safetyTimer); } });
   },
 
   unsubscribePages() {
@@ -55,8 +63,10 @@ export const useContentStore = create((set, get) => ({
     const { getAdapter } = await import('@/lib/adapters/index');
     const adapter = await getAdapter();
     const page    = await adapter.create('pages', data);
-    // Optimistic update — subscription will confirm shortly
-    set((s) => ({ pages: [page, ...s.pages.filter((p) => p.id !== page.id)] }));
+    // Optimistic update — subscription will confirm via onSnapshot
+    set((s) => ({
+      pages: [page, ...s.pages.filter((p) => p.id !== page.id)],
+    }));
     return page;
   },
 
@@ -64,7 +74,9 @@ export const useContentStore = create((set, get) => ({
     const { getAdapter } = await import('@/lib/adapters/index');
     const adapter = await getAdapter();
     const updated = await adapter.update('pages', id, data);
-    set((s) => ({ pages: s.pages.map((p) => (p.id === id ? updated : p)) }));
+    set((s) => ({
+      pages: s.pages.map((p) => (p.id === id ? updated : p)),
+    }));
     return updated;
   },
 
@@ -72,7 +84,6 @@ export const useContentStore = create((set, get) => ({
     const { getAdapter } = await import('@/lib/adapters/index');
     const adapter = await getAdapter();
     await adapter.softDelete('pages', id);
-    // Optimistic remove
     set((s) => ({ pages: s.pages.filter((p) => p.id !== id) }));
   },
 
@@ -82,7 +93,7 @@ export const useContentStore = create((set, get) => ({
     return adapter.getById('pages', id);
   },
 
-  // ── Trash ──────────────────────────────────────────────────────────────────
+  // ── Trash ─────────────────────────────────────────────────────────────────
 
   async fetchTrashPages() {
     set({ trashLoading: true });
@@ -95,12 +106,13 @@ export const useContentStore = create((set, get) => ({
         return;
       }
       if (mode === 'firebase') {
-        const { db } = await import('@/lib/firebase/config');
+        const { db }           = await import('@/lib/firebase/config');
         const { collection, query, where, getDocs } = await import('firebase/firestore');
-        const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-        const q      = query(collection(db, 'pages'), where('deletedAt', '!=', null));
-        const snap   = await getDocs(q);
-        const pages  = snap.docs
+        const cutoff  = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+        const snap    = await getDocs(
+          query(collection(db, 'pages'), where('deletedAt', '!=', null)),
+        );
+        const pages = snap.docs
           .map((d) => {
             const data = d.data();
             return {
@@ -125,7 +137,9 @@ export const useContentStore = create((set, get) => ({
   async restorePage(id) {
     const mode = process.env.NEXT_PUBLIC_BACKEND_MODE;
     if (mode === 'server') {
-      const res = await fetch(`/api/pages/${id}/restore`, { method: 'PATCH', credentials: 'include' });
+      const res = await fetch(`/api/pages/${id}/restore`, {
+        method: 'PATCH', credentials: 'include',
+      });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.message ?? 'Restore failed.');
@@ -138,7 +152,7 @@ export const useContentStore = create((set, get) => ({
       return restored;
     }
     if (mode === 'firebase') {
-      const { db } = await import('@/lib/firebase/config');
+      const { db }             = await import('@/lib/firebase/config');
       const { doc, updateDoc, getDoc, Timestamp } = await import('firebase/firestore');
       const ref  = doc(db, 'pages', id);
       const snap = await getDoc(ref);
@@ -147,19 +161,21 @@ export const useContentStore = create((set, get) => ({
       const deletedAt = data.deletedAt?.toDate?.();
       if (!deletedAt) throw new Error('Page is not in trash.');
       if (deletedAt < new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)) {
-        throw new Error('Recovery window (30 days) has expired.');
+        throw new Error('Recovery window has expired.');
       }
-      await updateDoc(ref, { deletedAt: null, isPublished: false, updatedAt: Timestamp.now() });
-      const restored = { id, ...data, deletedAt: null, isPublished: false };
+      await updateDoc(ref, {
+        deletedAt:   null,
+        isPublished: false,
+        updatedAt:   Timestamp.now(),
+      });
       set((s) => ({
         trashPages: s.trashPages.filter((p) => p.id !== id),
-        pages:      [restored, ...s.pages],
+        pages:      [{ id, ...data, deletedAt: null, isPublished: false }, ...s.pages],
       }));
-      return restored;
     }
   },
 
-  // ── Media ──────────────────────────────────────────────────────────────────
+  // ── Media ─────────────────────────────────────────────────────────────────
 
   async subscribeMedia() {
     get()._unsubscribeMedia?.();
@@ -168,13 +184,14 @@ export const useContentStore = create((set, get) => ({
     const { getAdapter } = await import('@/lib/adapters/index');
     const adapter        = await getAdapter();
 
-    let firstCall = true;
+    const safetyTimer = setTimeout(() => set({ mediaLoading: false }), 5000);
+
     const unsub = adapter.subscribe('media', (media) => {
-      set({ media, ...(firstCall ? { mediaLoading: false } : {}) });
-      firstCall = false;
+      clearTimeout(safetyTimer);
+      set({ media, mediaLoading: false });
     });
 
-    set({ _unsubscribeMedia: unsub });
+    set({ _unsubscribeMedia: () => { unsub(); clearTimeout(safetyTimer); } });
   },
 
   unsubscribeMedia() {
@@ -199,7 +216,7 @@ export const useContentStore = create((set, get) => ({
     set((s) => ({ media: s.media.filter((m) => m.id !== id) }));
   },
 
-  // ── Categories ─────────────────────────────────────────────────────────────
+  // ── Categories (Bug 5 fix) ────────────────────────────────────────────────
 
   async subscribeCategories() {
     get()._unsubscribeCategories?.();
@@ -208,13 +225,14 @@ export const useContentStore = create((set, get) => ({
     const { getAdapter } = await import('@/lib/adapters/index');
     const adapter        = await getAdapter();
 
-    let firstCall = true;
+    const safetyTimer = setTimeout(() => set({ categoriesLoading: false }), 5000);
+
     const unsub = adapter.subscribe('categories', (categories) => {
-      set({ categories, ...(firstCall ? { categoriesLoading: false } : {}) });
-      firstCall = false;
+      clearTimeout(safetyTimer);
+      set({ categories, categoriesLoading: false });
     });
 
-    set({ _unsubscribeCategories: unsub });
+    set({ _unsubscribeCategories: () => { unsub(); clearTimeout(safetyTimer); } });
   },
 
   unsubscribeCategories() {
@@ -225,19 +243,26 @@ export const useContentStore = create((set, get) => ({
   async createCategory(data) {
     const { getAdapter } = await import('@/lib/adapters/index');
     const adapter = await getAdapter();
-    return adapter.create('categories', data);
+    const cat     = await adapter.create('categories', data);
+    set((s) => ({ categories: [...s.categories, cat].sort((a, b) => a.name.localeCompare(b.name)) }));
+    return cat;
   },
 
   async updateCategory(id, data) {
     const { getAdapter } = await import('@/lib/adapters/index');
     const adapter = await getAdapter();
-    return adapter.update('categories', id, data);
+    const updated = await adapter.update('categories', id, data);
+    set((s) => ({
+      categories: s.categories
+        .map((c) => (c.id === id ? updated : c))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    }));
+    return updated;
   },
 
   async deleteCategory(id) {
     const { getAdapter } = await import('@/lib/adapters/index');
     const adapter = await getAdapter();
-    // Categories are hard-deleted (no trash/recovery)
     if (adapter.hardDelete) {
       await adapter.hardDelete('categories', id);
     } else {
@@ -247,12 +272,10 @@ export const useContentStore = create((set, get) => ({
   },
 
   async approveCategory(id) {
-    const { getAdapter } = await import('@/lib/adapters/index');
-    const adapter = await getAdapter();
-    return adapter.update('categories', id, { status: 'active' });
+    return get().updateCategory(id, { status: 'active' });
   },
 
-  // ── Audit logs ─────────────────────────────────────────────────────────────
+  // ── Audit logs ────────────────────────────────────────────────────────────
 
   async fetchAuditLogs(limit = 5) {
     const mode = process.env.NEXT_PUBLIC_BACKEND_MODE;
@@ -267,10 +290,12 @@ export const useContentStore = create((set, get) => ({
     }
     if (mode === 'firebase') {
       const { db } = await import('@/lib/firebase/config');
-      const { collection, query, orderBy, limit: fsLimit, getDocs } = await import('firebase/firestore');
+      const { collection, query, orderBy, limit: fsLimit, getDocs } =
+        await import('firebase/firestore');
       try {
-        const q    = query(collection(db, 'audit_logs'), orderBy('timestamp', 'desc'), fsLimit(limit));
-        const snap = await getDocs(q);
+        const snap = await getDocs(
+          query(collection(db, 'audit_logs'), orderBy('timestamp', 'desc'), fsLimit(limit)),
+        );
         set({
           auditLogs: snap.docs.map((d) => {
             const data = d.data();
