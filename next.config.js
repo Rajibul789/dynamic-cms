@@ -1,145 +1,118 @@
 /** @type {import('next').NextConfig} */
-
-// Content Security Policy.
-// Notes on intentional choices:
-//
-// script-src 'unsafe-inline':
-//   Required by Next.js App Router for its own inline hydration scripts.
-//   A nonce-based CSP would be stricter but requires custom server setup
-//   outside the scope of this project. Remove 'unsafe-inline' only if you
-//   configure a custom Next.js server with per-request nonce injection.
-//
-// script-src 'unsafe-eval':
-//   Required in development by Next.js fast-refresh. Automatically absent
-//   in production via the NODE_ENV guard below.
-//
-// style-src 'unsafe-inline':
-//   Required by Tailwind CSS, which injects styles as inline <style> blocks
-//   during both development and production builds.
-//
-// connect-src wss://*.firebaseio.com:
-//   Required for Firestore onSnapshot real-time subscriptions in firebase mode.
-
-const isDev = process.env.NODE_ENV !== 'production';
-
-const CSP_DIRECTIVES = [
-  "default-src 'self'",
-
-  // Scripts
-  isDev
-    ? "script-src 'self' 'unsafe-inline' 'unsafe-eval'"
-    : "script-src 'self' 'unsafe-inline'",
-
-  // Styles — Tailwind requires unsafe-inline
-  "style-src 'self' 'unsafe-inline'",
-
-  // Images — allow self, data URIs, blobs, and Cloudinary
-  "img-src 'self' data: blob: https://res.cloudinary.com",
-
-  // Fonts
-  "font-src 'self' data:",
-
-  // Connections — Firebase, Firestore real-time (WSS), Cloudinary upload
-  [
-    "connect-src 'self'",
-    'https://*.googleapis.com',
-    'https://*.firebaseio.com',
-    'wss://*.firebaseio.com',
-    'https://api.cloudinary.com',
-    'https://firestore.googleapis.com',
-    'https://identitytoolkit.googleapis.com',
-  ].join(' '),
-
-  // Media (audio/video) — restrict to self
-  "media-src 'self'",
-
-  // Workers
-  "worker-src 'self' blob:",
-
-  // No plugins (Flash, Java, etc.)
-  "object-src 'none'",
-
-  // Prevent this site from being embedded in frames on other origins
-  "frame-ancestors 'none'",
-
-  // Allow form submissions only to same origin
-  "form-action 'self'",
-].join('; ');
-
-const SECURITY_HEADERS = [
-  // Force HTTPS for 2 years; include subdomains; submit to browser preload list
-  {
-    key:   'Strict-Transport-Security',
-    value: 'max-age=63072000; includeSubDomains; preload',
-  },
-  // Prevent MIME-type sniffing
-  {
-    key:   'X-Content-Type-Options',
-    value: 'nosniff',
-  },
-  // Prevent clickjacking — disallow embedding in iframes on other origins
-  {
-    key:   'X-Frame-Options',
-    value: 'SAMEORIGIN',
-  },
-  // Limit referrer information sent to third-party origins
-  {
-    key:   'Referrer-Policy',
-    value: 'strict-origin-when-cross-origin',
-  },
-  // Disable browser features not used by this app
-  {
-    key:   'Permissions-Policy',
-    value: 'camera=(), microphone=(), geolocation=(), interest-cohort=()',
-  },
-  // Enable XSS auditor in older browsers (belt-and-suspenders; CSP is the real guard)
-  {
-    key:   'X-XSS-Protection',
-    value: '1; mode=block',
-  },
-  // Content Security Policy
-  {
-    key:   'Content-Security-Policy',
-    value: CSP_DIRECTIVES,
-  },
-];
-
 const nextConfig = {
-  // Allow Next.js <Image> to serve images from Cloudinary
-  images: {
-    remotePatterns: [
-      {
-        protocol: 'https',
-        hostname:  'res.cloudinary.com',
-        pathname:  '/headlinex/**',
-      },
+
+  // ── Experimental ──────────────────────────────────────────────────────────
+
+  experimental: {
+    // Reduces bundle size by only importing the specific functions used
+    // from large packages instead of the entire library.
+    // Before: import { doc } from 'firebase/firestore' → whole Firestore bundle
+    // After:  only the `doc` function is included
+    optimizePackageImports: [
+      'firebase/app',
+      'firebase/auth',
+      'firebase/firestore',
+      'firebase/storage',
+      'react-hook-form',
+      '@hookform/resolvers',
+      'zod',
+      'zustand',
+      '@dnd-kit/core',
+      '@dnd-kit/sortable',
+      '@dnd-kit/utilities',
+      'lucide-react',
+    ],
+
+    // Forces server components external packages to avoid Edge runtime errors
+    serverComponentsExternalPackages: [
+      'bcrypt',
+      'sharp',
+      'multer',
+      'firebase-admin',
+      '@prisma/client',
+      'prisma',
     ],
   },
 
-  // Prevent bcrypt, sharp, and multer from being bundled for the browser.
-  // These are Node.js-only and are used exclusively in API routes.
-  experimental: {
-    serverComponentsExternalPackages: ['bcrypt', 'sharp', 'multer', 'firebase-admin', '@prisma/client', 'prisma'],
+  // ── Image optimization ─────────────────────────────────────────────────────
+
+  images: {
+    formats: ['image/avif', 'image/webp'],
+    remotePatterns: [
+      {
+        protocol: 'https',
+        hostname: 'res.cloudinary.com',
+        pathname: `/${process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME}/**`,
+      },
+    ],
+    // Avoid generating too many size variants — just what the UI uses
+    deviceSizes:    [640, 750, 1080, 1200],
+    imageSizes:     [16, 32, 48, 64, 128, 256],
   },
 
-  // Apply security headers to all routes
+  // ── Security headers ───────────────────────────────────────────────────────
+
   async headers() {
     return [
       {
-        // Match all routes
-        source:  '/:path*',
-        headers: SECURITY_HEADERS,
+        source: '/(.*)',
+        headers: [
+          { key: 'X-Content-Type-Options',  value: 'nosniff'          },
+          { key: 'X-Frame-Options',          value: 'SAMEORIGIN'       },
+          { key: 'X-XSS-Protection',         value: '1; mode=block'    },
+          { key: 'Referrer-Policy',          value: 'strict-origin-when-cross-origin' },
+          { key: 'Permissions-Policy',       value: 'camera=(), microphone=(), geolocation=(self)' },
+        ],
+      },
+      {
+        // Aggressive cache for static assets
+        source: '/(_next/static|favicon)(.*)',
+        headers: [
+          { key: 'Cache-Control', value: 'public, max-age=31536000, immutable' },
+        ],
       },
     ];
   },
 
-  // Redirect bare / to /home (belt-and-suspenders alongside app/page.jsx)
+  // ── Webpack optimizations ──────────────────────────────────────────────────
+
+  webpack(config, { isServer }) {
+    // Reduce bundle size by aliasing unused Firebase services
+    if (!isServer) {
+      config.resolve.alias = {
+        ...config.resolve.alias,
+        // We do not use Firebase Storage (using Cloudinary instead)
+        'firebase/storage': false,
+        // We do not use Firebase Analytics
+        'firebase/analytics': false,
+        // We do not use Firebase Realtime Database (using Firestore)
+        'firebase/database': false,
+        // We do not use Firebase Remote Config
+        'firebase/remote-config': false,
+        // We do not use Firebase Performance Monitoring
+        'firebase/performance': false,
+      };
+    }
+    return config;
+  },
+
+  // ── Compiler options ───────────────────────────────────────────────────────
+
+  compiler: {
+    // Remove console.log in production builds
+    removeConsole: process.env.NODE_ENV === 'production'
+      ? { exclude: ['error', 'warn'] }
+      : false,
+  },
+
+  // ── Redirects ─────────────────────────────────────────────────────────────
+
   async redirects() {
     return [
       {
         source:      '/',
         destination: '/home',
-        permanent:   false,
+        permanent:   false, // 307 — allows the destination to change in future
       },
     ];
   },

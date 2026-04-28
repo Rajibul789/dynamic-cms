@@ -249,3 +249,38 @@
     inset: 0;
   }
 }
+
+@layer utilities {
+
+  /* ── Content visibility (skip off-screen rendering) ──────────────────────
+   * content-visibility: auto tells the browser:
+   * "Skip layout and paint for this element until it is near the viewport."
+   * This makes long pages (many sections, large admin tables) render faster
+   * because the browser only processes visible content initially.
+   *
+   * Usage: Add class="cv-auto" to sections or table rows that are
+   * below the fold. The browser handles the rest automatically.
+   */
+  .cv-auto {
+    content-visibility: auto;
+    /* Hint to the browser how tall this content is before it renders.
+       Prevents layout shift as content becomes visible. */
+    contain-intrinsic-size: 0 400px;
+  }
+
+  .cv-auto-sm {
+    content-visibility: auto;
+    contain-intrinsic-size: 0 80px;
+  }
+
+  /* ── Will-change hints ────────────────────────────────────────────────────
+   * Tells the browser to promote this element to its own compositor layer.
+   * Use sparingly — only for elements that animate frequently.
+   * Applied to: toast notifications, modals, loading spinners.
+   */
+  .will-animate {
+    will-change: transform, opacity;
+  }
+
+  /* ── Existing utilities continue below ───────────────────────────────── */
+}

@@ -6,7 +6,7 @@ const DEFAULT_SETTINGS = {
   siteName:     'My Site',
   logoUrl:      '',
   primaryColor: '#3B82F6',
-  socialLinks:  { facebook: '', twitter: '', instagram: '' },
+  socialLinks:  {},
   contactEmail: '',
   footerText:   '',
 };

@@ -1,98 +1,188 @@
 'use client';
 
-import { useEffect }       from 'react';
-import Link                from 'next/link';
-import { useContentStore } from '@/store/contentStore';
-import StatsCard           from '@/components/admin/StatsCard';
+import { useEffect, useMemo }     from 'react';
+import Link                       from 'next/link';
+import { useContentStore }        from '@/store/contentStore';
+import { useUserStore }           from '@/store/userStore';
+import StatsCard, { StatsCardSkeleton } from '@/components/admin/StatsCard';
 
 const ACTION_LABELS = {
-  create: 'Created',
-  update: 'Updated',
-  delete: 'Deleted',
+  create:  { label: 'Created',  color: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' },
+  update:  { label: 'Updated',  color: 'bg-blue-500/10   text-blue-400   border-blue-500/20'   },
+  delete:  { label: 'Deleted',  color: 'bg-red-500/10    text-red-400    border-red-500/20'    },
+  restore: { label: 'Restored', color: 'bg-amber-500/10  text-amber-400  border-amber-500/20'  },
 };
 
 export default function DashboardPage() {
-  const { pages, media, auditLogs, pagesLoading, mediaLoading, subscribePages, subscribeMedia, fetchAuditLogs, unsubscribePages, unsubscribeMedia } =
-    useContentStore();
+  const {
+    pages, media, auditLogs, categories,
+    pagesLoading, mediaLoading, categoriesLoading,
+    subscribePages, subscribeMedia, subscribeCategories,
+    fetchAuditLogs,
+    unsubscribePages, unsubscribeMedia, unsubscribeCategories,
+  } = useContentStore();
+
+  const {
+    allUsers, allWorkers,
+    allUsersLoading, allWorkersLoading,
+    fetchAllUsers, fetchAllWorkers,
+  } = useUserStore();
 
   useEffect(() => {
     subscribePages();
     subscribeMedia();
+    subscribeCategories();
+    // Only fetch 5 audit logs — not all of them
     fetchAuditLogs(5);
+    // Fetch users + workers for dashboard counts
+    fetchAllUsers();
+    fetchAllWorkers();
+
     return () => {
       unsubscribePages();
       unsubscribeMedia();
+      unsubscribeCategories();
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const publishedCount = pages.filter((p) => p.isPublished).length;
-  const loading        = pagesLoading || mediaLoading;
+  /**
+   * PERFORMANCE: useMemo prevents recalculating these derived values
+   * on every render. They only recalculate when the source arrays change.
+   */
+  const stats = useMemo(() => ({
+    totalPages:        pages.length,
+    publishedPages:    pages.filter((p) => p.isPublished && !p.deletedAt).length,
+    draftPages:        pages.filter((p) => !p.isPublished && !p.deletedAt).length,
+    totalMedia:        media.length,
+    activeCategories:  categories.filter((c) => c.status === 'active').length,
+    pendingCategories: categories.filter((c) => c.status === 'pending').length,
+    totalUsers:        allUsers.length,
+    customers:         allUsers.filter((u) => u.role === 'customer').length,
+    totalWorkers:      allWorkers.length,
+    availableWorkers:  allWorkers.filter((w) => w.isAvailable).length,
+    verifiedWorkers:   allWorkers.filter((w) => w.isVerified).length,
+  }), [pages, media, categories, allUsers, allWorkers]);
+
+  const loading = pagesLoading || mediaLoading;
 
   return (
     <div className="p-6 max-w-6xl mx-auto space-y-8">
 
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between flex-wrap gap-4">
         <div>
           <h1 className="text-2xl font-bold text-admin-text">Dashboard</h1>
-          <p className="text-admin-muted text-sm mt-0.5">Welcome back. Here's what's happening.</p>
+          <p className="text-admin-muted text-sm mt-0.5">Platform overview — live data</p>
         </div>
         <div className="flex gap-2">
-          <Link
-            href="/pages/new"
-            className="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold rounded-lg transition-colors"
-          >
+          <Link href="/pages/new"
+                className="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm
+                           font-semibold rounded-xl transition-colors">
             + New Page
           </Link>
-          <Link
-            href="/media"
-            className="px-4 py-2 bg-admin-card border border-admin-border hover:border-brand-500/50 text-admin-text text-sm font-semibold rounded-lg transition-colors"
-          >
+          <Link href="/media"
+                className="px-4 py-2 bg-admin-card border border-admin-border
+                           hover:border-brand-500/50 text-admin-text text-sm font-semibold
+                           rounded-xl transition-colors">
             Upload Media
           </Link>
         </div>
       </div>
 
-      {/* Stats grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatsCard label="Total Pages"     value={pages.length}     icon="📄" loading={loading} />
-        <StatsCard label="Published"       value={publishedCount}   icon="🌐" loading={loading} sub={`${pages.length - publishedCount} draft(s)`} />
-        <StatsCard label="Media Files"     value={media.length}     icon="🖼" loading={loading} />
-        <StatsCard label="Draft Pages"     value={pages.length - publishedCount} icon="✏️" loading={loading} />
+      {/* Platform stats */}
+      <div>
+        <p className="text-xs font-bold text-admin-muted uppercase tracking-widest mb-3">
+          Platform
+        </p>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <StatsCard label="Total Users"   value={stats.totalUsers}
+                     icon="👤" sub={`${stats.customers} customers`}
+                     accentColor="brand"   loading={allUsersLoading} />
+          <StatsCard label="Workers"       value={stats.totalWorkers}
+                     icon="👷" sub={`${stats.availableWorkers} available · ${stats.verifiedWorkers} verified`}
+                     accentColor="emerald" loading={allWorkersLoading} />
+          <StatsCard label="Categories"    value={stats.activeCategories}
+                     icon="🗂"
+                     sub={stats.pendingCategories > 0 ? `${stats.pendingCategories} pending` : 'All active'}
+                     accentColor={stats.pendingCategories > 0 ? 'amber' : 'brand'}
+                     loading={categoriesLoading} />
+          <StatsCard label="Media Files"   value={stats.totalMedia}
+                     icon="🖼" accentColor="brand"
+                     loading={loading} />
+        </div>
       </div>
+
+      {/* Content stats */}
+      <div>
+        <p className="text-xs font-bold text-admin-muted uppercase tracking-widest mb-3">
+          Content
+        </p>
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
+          <StatsCard label="Total Pages"   value={stats.totalPages}
+                     icon="📄"             loading={loading} />
+          <StatsCard label="Published"     value={stats.publishedPages}
+                     icon="🌐"            accentColor="emerald"
+                     sub={`${stats.draftPages} draft${stats.draftPages !== 1 ? 's' : ''}`}
+                     loading={loading} />
+          <StatsCard label="Draft Pages"   value={stats.draftPages}
+                     icon="✏️"             loading={loading} />
+        </div>
+      </div>
+
+      {/* Pending approval alert */}
+      {stats.pendingCategories > 0 && (
+        <div className="flex items-center gap-4 bg-amber-500/10 border border-amber-500/25
+                         rounded-2xl px-5 py-4">
+          <span className="text-3xl">⚠️</span>
+          <div className="flex-1">
+            <p className="font-semibold text-amber-300">
+              {stats.pendingCategories} category suggestion{stats.pendingCategories !== 1 ? 's' : ''} awaiting approval
+            </p>
+            <p className="text-amber-300/60 text-sm mt-0.5">
+              Workers suggested new service categories during signup.
+            </p>
+          </div>
+          <Link href="/categories"
+                className="px-4 py-2 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/30
+                           text-amber-300 text-sm font-semibold rounded-xl transition-colors shrink-0">
+            Review →
+          </Link>
+        </div>
+      )}
 
       {/* Recent activity */}
       <div className="bg-admin-card border border-admin-border rounded-2xl overflow-hidden">
         <div className="px-5 py-4 border-b border-admin-border">
           <h2 className="text-base font-semibold text-admin-text">Recent Activity</h2>
-          <p className="text-admin-muted text-xs mt-0.5">Last 5 changes across all content</p>
+          <p className="text-admin-muted text-xs mt-0.5">Last 5 admin actions</p>
         </div>
 
         {auditLogs.length === 0 ? (
-          <p className="px-5 py-8 text-admin-muted text-sm text-center">No activity yet.</p>
+          <p className="px-5 py-10 text-admin-muted text-sm text-center">No activity yet.</p>
         ) : (
           <ul className="divide-y divide-admin-border">
-            {auditLogs.map((log) => (
-              <li key={log.id} className="px-5 py-3.5 flex items-center gap-4">
-                <span
-                  className={`text-xs font-semibold px-2 py-0.5 rounded-full border
-                    ${log.action === 'create' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                    : log.action === 'delete' ? 'bg-red-500/10 text-red-400 border-red-500/20'
-                    : 'bg-blue-500/10 text-blue-400 border-blue-500/20'}`}
-                >
-                  {ACTION_LABELS[log.action] ?? log.action}
-                </span>
-                <span className="text-sm text-admin-text flex-1 truncate">
-                  {log.collection}/{log.documentId}
-                </span>
-                <span className="text-xs text-admin-muted shrink-0">
-                  {log.adminName && `by ${log.adminName} · `}
-                  {new Date(log.timestamp).toLocaleString('en-US', {
-                    month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
-                  })}
-                </span>
-              </li>
-            ))}
+            {auditLogs.map((log) => {
+              const actionInfo = ACTION_LABELS[log.action] ?? {
+                label: log.action, color: 'bg-gray-500/10 text-gray-400 border-gray-500/20',
+              };
+              return (
+                <li key={log.id} className="px-5 py-3.5 flex items-center gap-4">
+                  <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-full border shrink-0
+                                    ${actionInfo.color}`}>
+                    {actionInfo.label}
+                  </span>
+                  <span className="text-sm text-admin-text flex-1 truncate">
+                    {log.collection}/{log.documentId}
+                  </span>
+                  <span className="text-xs text-admin-muted shrink-0 whitespace-nowrap">
+                    {new Date(log.timestamp).toLocaleString('en-US', {
+                      month: 'short', day: 'numeric',
+                      hour: '2-digit', minute: '2-digit',
+                    })}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>
