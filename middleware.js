@@ -1,52 +1,89 @@
-import { NextResponse } from 'next/server';
+import { NextResponse }     from 'next/server';
 import { verifyAccessToken } from '@/lib/auth/jwt';
 
-/**
- * URL prefixes that require authentication.
- * These match the actual URL paths produced by the (admin) route group
- * (route group names never appear in URLs).
- */
-const PROTECTED = ['/dashboard', '/pages', '/media', '/settings', '/categories'];
+// ─── Route classification ──────────────────────────────────────────────────
 
-/**
- * URL prefixes that are always public — even if they happen to share
- * a prefix character with a protected path.
- */
-const ALWAYS_PUBLIC = ['/auth', '/api', '/_next', '/favicon.ico'];
+const ADMIN_PREFIXES = [
+  '/dashboard', '/pages', '/media',
+  '/settings',  '/categories', '/users', '/workers-admin',
+];
+
+const CUSTOMER_PREFIXES = ['/customer-dashboard'];
+const WORKER_PREFIXES   = ['/worker-dashboard', '/worker-profile'];
+
+// These paths are always public — never intercepted
+const PUBLIC_PREFIXES = [
+  '/auth', '/api', '/_next', '/favicon',
+  '/home', '/services',
+];
+
+// Where each role lands after login (used for wrong-role redirects)
+const ROLE_HOME = {
+  superadmin: '/dashboard',
+  editor:     '/dashboard',
+  admin:      '/dashboard',
+  customer:   '/customer-dashboard',
+  worker:     '/worker-dashboard',
+};
+
+// ─── Middleware ────────────────────────────────────────────────────────────
 
 export async function middleware(req) {
   const { pathname } = req.nextUrl;
   const mode         = process.env.NEXT_PUBLIC_BACKEND_MODE;
 
-  // 1. Pass through public paths without any token check
-  if (ALWAYS_PUBLIC.some((p) => pathname.startsWith(p))) {
+  // Always allow public paths and static assets
+  if (PUBLIC_PREFIXES.some((p) => pathname.startsWith(p))) {
+    return NextResponse.next();
+  }
+  // Allow any path that has a file extension (images, fonts, etc.)
+  if (/\.[a-z0-9]+$/i.test(pathname)) {
     return NextResponse.next();
   }
 
-  // 2. Only gate protected admin paths
-  const isProtected = PROTECTED.some((p) => pathname.startsWith(p));
+  const isAdminRoute    = ADMIN_PREFIXES.some((p)    => pathname.startsWith(p));
+  const isCustomerRoute = CUSTOMER_PREFIXES.some((p) => pathname.startsWith(p));
+  const isWorkerRoute   = WORKER_PREFIXES.some((p)   => pathname.startsWith(p));
+  const isProtected     = isAdminRoute || isCustomerRoute || isWorkerRoute;
+
   if (!isProtected) return NextResponse.next();
 
+  // Build login URL with redirect param
   const loginUrl = new URL('/auth/login', req.url);
   loginUrl.searchParams.set('redirect', pathname);
 
-  // ── Firebase mode ─────────────────────────────────────────────────────────
-  // firebase_session is a non-httpOnly presence cookie set by the Firebase
-  // adapter client-side. Middleware uses it only for routing — not as a
-  // security proof. The real auth gate is Firebase Auth in the client.
+  // ── Firebase mode ──────────────────────────────────────────────────────
   if (mode === 'firebase') {
-    const session = req.cookies.get('firebase_session');
-    if (!session?.value) return NextResponse.redirect(loginUrl);
+    const sessionCookie = req.cookies.get('firebase_session')?.value;
+    const userRole      = req.cookies.get('user_role')?.value;
+
+    if (!sessionCookie || !userRole) {
+      return NextResponse.redirect(loginUrl);
+    }
+
+    const isAdminRole    = ['admin', 'superadmin', 'editor'].includes(userRole);
+    const isCustomerRole = userRole === 'customer';
+    const isWorkerRole   = userRole === 'worker';
+
+    // Wrong role → redirect to their own home
+    if (isAdminRoute    && !isAdminRole) {
+      return NextResponse.redirect(new URL(ROLE_HOME[userRole] ?? '/auth/login', req.url));
+    }
+    if (isCustomerRoute && !isCustomerRole) {
+      return NextResponse.redirect(new URL(ROLE_HOME[userRole] ?? '/auth/login', req.url));
+    }
+    if (isWorkerRoute   && !isWorkerRole) {
+      return NextResponse.redirect(new URL(ROLE_HOME[userRole] ?? '/auth/login', req.url));
+    }
+
     return NextResponse.next();
   }
 
-  // ── Server mode ───────────────────────────────────────────────────────────
+  // ── Server mode ────────────────────────────────────────────────────────
   if (mode === 'server') {
     const accessToken = req.cookies.get('access_token')?.value;
 
     if (!accessToken) {
-      // Hint the login page if a refresh token exists — it can trigger
-      // a silent refresh via the auth store on mount
       if (req.cookies.has('refresh_token')) {
         loginUrl.searchParams.set('refresh', '1');
       }
@@ -55,13 +92,24 @@ export async function middleware(req) {
 
     const payload = await verifyAccessToken(accessToken);
     if (!payload) {
-      // Token present but invalid/expired — let the login page handle refresh
       loginUrl.searchParams.set('refresh', '1');
       return NextResponse.redirect(loginUrl);
     }
 
-    // Forward verified identity to server components via request headers.
-    // Read these with headers() from 'next/headers' in server components.
+    const role        = String(payload.role ?? 'customer');
+    const isAdminRole = ['admin', 'superadmin', 'editor'].includes(role);
+
+    if (isAdminRoute    && !isAdminRole) {
+      return NextResponse.redirect(new URL(ROLE_HOME[role] ?? '/auth/login', req.url));
+    }
+    if (isCustomerRoute && role !== 'customer') {
+      return NextResponse.redirect(new URL(ROLE_HOME[role] ?? '/auth/login', req.url));
+    }
+    if (isWorkerRoute   && role !== 'worker') {
+      return NextResponse.redirect(new URL(ROLE_HOME[role] ?? '/auth/login', req.url));
+    }
+
+    // Forward verified identity headers to server components
     const forwarded = new Headers(req.headers);
     forwarded.set('x-user-uid',   String(payload.uid));
     forwarded.set('x-user-email', String(payload.email));
@@ -71,7 +119,6 @@ export async function middleware(req) {
     return NextResponse.next({ request: { headers: forwarded } });
   }
 
-  // Unknown mode — deny by default
   return NextResponse.redirect(loginUrl);
 }
 
@@ -82,8 +129,10 @@ export const config = {
     '/media/:path*',
     '/settings/:path*',
     '/categories/:path*',
+    '/users/:path*',
+    '/workers-admin/:path*',
+    '/customer-dashboard/:path*',
+    '/worker-dashboard/:path*',
+    '/worker-profile/:path*',
   ],
 };
-
-// In ADMIN_PREFIXES:
-const ADMIN_PREFIXES = ['/dashboard', '/pages', '/media', '/settings', '/categories'];

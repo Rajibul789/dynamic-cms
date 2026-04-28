@@ -6,11 +6,13 @@ import { usePathname }         from 'next/navigation';
 import { useAuthStore }        from '@/store/authStore';
 
 const NAV = [
-  { href: '/dashboard',  label: 'Dashboard',  icon: '◫',  exact: true },
-  { href: '/pages',      label: 'Pages',      icon: '📄', exact: true },
-  { href: '/categories', label: 'Categories', icon: '🗂',  exact: true },
-  { href: '/media',      label: 'Media',      icon: '🖼',  exact: true },
-  { href: '/settings',   label: 'Settings',   icon: '⚙',  exact: true },
+  { href: '/dashboard',    label: 'Dashboard',  icon: '◫',  exact: true },
+  { href: '/pages',        label: 'Pages',      icon: '📄', exact: true },
+  { href: '/categories',   label: 'Categories', icon: '🗂',  exact: true },
+  { href: '/users',        label: 'Users',      icon: '👤', exact: true },
+  { href: '/workers-admin', label: 'Workers',   icon: '👷', exact: true },
+  { href: '/media',        label: 'Media',      icon: '🖼',  exact: true },
+  { href: '/settings',     label: 'Settings',   icon: '⚙',  exact: true },
 ];
 
 const NAV_SECONDARY = [
