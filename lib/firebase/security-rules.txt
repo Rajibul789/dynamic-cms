@@ -10,6 +10,11 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    // True if the caller's uid matches the given uid.
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
     // True if the caller has a matching document in the admins collection.
     // Uses exists() to check presence before calling get() to avoid
     // unnecessary reads on non-admin auth users.
@@ -34,6 +39,32 @@ service cloud.firestore {
       allow delete: if isSuperAdmin();
     }
 
+    // ── users collection ─────────────────────────────────────────────────────
+    // Users can read and update their own document.
+    // Users can create their own document (on sign-up).
+    // Admins can read and update any user document.
+    // Only superadmins can delete user documents.
+    match /users/{userId} {
+      allow read:   if isOwner(userId) || isAdmin();
+      allow create: if isOwner(userId);
+      allow update: if isOwner(userId) || isAdmin();
+      allow delete: if isSuperAdmin();
+    }
+
+    // ── workers collection ───────────────────────────────────────────────────
+    // Public can read worker documents where isAvailable == true.
+    // Workers can read and update their own document.
+    // Admins can read and update any worker document.
+    // Only superadmins can delete worker documents.
+    match /workers/{workerId} {
+      allow read:   if resource.data.isAvailable == true
+                    || isOwner(workerId)
+                    || isAdmin();
+      allow create: if isOwner(workerId) || isAdmin();
+      allow update: if isOwner(workerId) || isAdmin();
+      allow delete: if isSuperAdmin();
+    }
+
     // ── pages collection ─────────────────────────────────────────────────────
     // Admins can read and write all pages (including drafts and soft-deleted).
     // Public (unauthenticated) can only read pages that are:
@@ -52,6 +83,17 @@ service cloud.firestore {
     // to media metadata — they consume URLs embedded in published page sections.
     match /media/{mediaId} {
       allow read, write: if isAdmin();
+    }
+
+    // ── categories collection ────────────────────────────────────────────────
+    // Public can read categories where status == 'active'.
+    // Any authenticated user can create a category (e.g. "Other" suggestion).
+    // Only admins can update or delete categories.
+    match /categories/{categoryId} {
+      allow read:   if resource.data.status == 'active' || isAdmin();
+      allow create: if isAuthenticated();
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
     }
 
     // ── settings collection ──────────────────────────────────────────────────
@@ -73,6 +115,51 @@ service cloud.firestore {
     match /audit_logs/{logId} {
       allow read:  if isAdmin();
       allow write: if isAdmin();
+    }
+
+    // ── notifications collection ─────────────────────────────────────────────
+    // Users can read and update their own notifications.
+    // Any authenticated user can create a notification (e.g. system triggers).
+    // Admins can read and update any notification.
+    // Only the owner or an admin can delete a notification.
+    match /notifications/{notificationId} {
+      allow read:   if isOwner(resource.data.userId) || isAdmin();
+      allow create: if isAuthenticated();
+      allow update: if isOwner(resource.data.userId) || isAdmin();
+      allow delete: if isOwner(resource.data.userId) || isAdmin();
+    }
+
+    // ── bookings collection ──────────────────────────────────────────────────
+    // Admins can read all bookings.
+    // Authenticated users can read bookings where they are the customer or worker.
+    // Authenticated users can create bookings for themselves as the customer.
+    // Admins, customers, and workers involved can update a booking.
+    // Only superadmins can delete bookings.
+    match /bookings/{bookingId} {
+      allow read:   if isAdmin()
+                    || (isAuthenticated()
+                        && (resource.data.customerId == request.auth.uid
+                            || resource.data.workerId == request.auth.uid));
+      allow create: if isAuthenticated()
+                    && request.resource.data.customerId == request.auth.uid;
+      allow update: if isAdmin()
+                    || (isAuthenticated()
+                        && (resource.data.customerId == request.auth.uid
+                            || resource.data.workerId == request.auth.uid));
+      allow delete: if isSuperAdmin();
+    }
+
+    // ── reviews collection ───────────────────────────────────────────────────
+    // Anyone can read reviews (public transparency).
+    // Authenticated users can create reviews for themselves as the customer.
+    // Only admins can update reviews (e.g. moderation).
+    // Admins or the review owner can delete a review.
+    match /reviews/{reviewId} {
+      allow read:   if true;
+      allow create: if isAuthenticated()
+                    && request.resource.data.customerId == request.auth.uid;
+      allow update: if isAdmin();
+      allow delete: if isAdmin() || isOwner(resource.data.customerId);
     }
 
     // ── Default deny ────────────────────────────────────────────────────────
