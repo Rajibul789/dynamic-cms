@@ -4,11 +4,11 @@ import { verifyAccessToken } from '@/lib/auth/jwt';
 // ─── Route classification ──────────────────────────────────────────────────
 
 const ADMIN_PREFIXES = [
-  '/dashboard', '/pages', '/media',
-  '/settings',  '/categories', '/users', '/workers-admin',
+  '/dashboard', '/pages', '/media', '/settings',
+  '/categories', '/users', '/workers-admin', '/bookings',
 ];
 
-const CUSTOMER_PREFIXES = ['/customer-dashboard'];
+const CUSTOMER_PREFIXES = ['/customer-dashboard', '/customer-bookings'];
 const WORKER_PREFIXES   = ['/worker-dashboard', '/worker-profile'];
 
 // These paths are always public — never intercepted
@@ -131,7 +131,9 @@ export const config = {
     '/categories/:path*',
     '/users/:path*',
     '/workers-admin/:path*',
+    '/bookings/:path*',
     '/customer-dashboard/:path*',
+    '/customer-bookings/:path*',
     '/worker-dashboard/:path*',
     '/worker-profile/:path*',
   ],

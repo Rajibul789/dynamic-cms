@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { getCurrentPosition, sortWorkersByDistance } from '@/lib/location';
 import WorkerCard                                     from '@/components/public/WorkerCard';
+import BookingModal                                   from '@/components/public/BookingModal';
 import { usePublicAuthStore }                         from '@/store/publicAuthStore';
 
 export default function NearbyWorkers({
@@ -19,6 +20,7 @@ export default function NearbyWorkers({
   const [locationLoading, setLocationLoading] = useState(false);
   const [categoryFilter,  setCategoryFilter]  = useState('all');
   const [sortMode,        setSortMode]        = useState('distance');
+  const [bookingWorker,   setBookingWorker]   = useState(null);
 
   // Silently attempt location on mount
   useEffect(() => {
@@ -51,8 +53,7 @@ export default function NearbyWorkers({
       return;
     }
     if (user.role !== 'customer') return; // Workers/admins can't book
-    // Booking modal will be added in Part 5
-    alert(`Booking system coming soon!\n\nWorker: ${worker.name}\nCategory: ${worker.categoryName}`);
+    setBookingWorker(worker);
   }, [user, onBook]);
 
   // Memoized processed list — avoids recalculating on every render
@@ -203,6 +204,15 @@ export default function NearbyWorkers({
           ))}
         </div>
       )}
+
+      {/* Booking modal */}
+      {bookingWorker && (
+        <BookingModal
+          worker={bookingWorker}
+          onClose={() => setBookingWorker(null)}
+        />
+      )}
+
     </div>
   );
 }

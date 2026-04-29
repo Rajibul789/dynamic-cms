@@ -1,11 +1,29 @@
 'use client';
 
-import { useEffect, useState }  from 'react';
-import Link                     from 'next/link';
-import { usePublicAuthStore }   from '@/store/publicAuthStore';
-import { useUserStore }         from '@/store/userStore';
-import { useToast }             from '@/components/shared/Toast';
-import LoadingSpinner           from '@/components/shared/LoadingSpinner';
+import { useEffect, useState }   from 'react';
+import Link                      from 'next/link';
+import { usePublicAuthStore }    from '@/store/publicAuthStore';
+import { useUserStore }          from '@/store/userStore';
+import { useBookingStore }       from '@/store/bookingStore';
+import NotificationBell          from '@/components/public/NotificationBell';
+import LoadingSpinner            from '@/components/shared/LoadingSpinner';
+import { useToast }              from '@/components/shared/Toast';
+import { formatPrice }           from '@/lib/payment';
+
+const STATUS_STYLES = {
+  pending:     { label: 'New Request',  color: 'bg-amber-100  text-amber-700'  },
+  accepted:    { label: 'Accepted',     color: 'bg-blue-100   text-blue-700'   },
+  in_progress: { label: 'In Progress',  color: 'bg-purple-100 text-purple-700' },
+  completed:   { label: 'Completed',    color: 'bg-green-100  text-green-700'  },
+  cancelled:   { label: 'Cancelled',    color: 'bg-gray-100   text-gray-500'   },
+};
+
+function formatDateTime(iso) {
+  if (!iso) return '—';
+  return new Date(iso).toLocaleString('en-IN', {
+    dateStyle: 'medium', timeStyle: 'short',
+  });
+}
 
 function ProfileBanner({ profile }) {
   const steps = [
@@ -14,39 +32,31 @@ function ProfileBanner({ profile }) {
     { label: 'Hourly rate',     done: (profile?.pricePerHour ?? 0) > 0 },
     { label: 'Location set',    done: !!profile?.location?.lat },
   ];
-  const completed = steps.filter((s) => s.done).length;
-  const percent   = Math.round((completed / steps.length) * 100);
-  if (percent === 100) return null;
+  const pct = Math.round(steps.filter((s) => s.done).length / steps.length * 100);
+  if (pct === 100) return null;
 
   return (
     <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5">
       <div className="flex items-start gap-4">
         <span className="text-2xl shrink-0">📝</span>
         <div className="flex-1">
-          <h3 className="font-bold text-amber-900">Complete your profile ({percent}%)</h3>
+          <h3 className="font-bold text-amber-900">Complete your profile ({pct}%)</h3>
           <div className="h-2 bg-amber-200 rounded-full overflow-hidden my-2">
-            <div
-              className="h-full bg-amber-500 rounded-full transition-all duration-500"
-              style={{ width: `${percent}%` }}
-            />
+            <div className="h-full bg-amber-500 rounded-full" style={{ width: `${pct}%` }} />
           </div>
           <div className="flex flex-wrap gap-1.5">
             {steps.map(({ label, done }) => (
-              <span
-                key={label}
-                className={`px-2 py-0.5 rounded-full text-xs font-medium
-                            ${done ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}
-              >
+              <span key={label}
+                    className={`px-2 py-0.5 rounded-full text-xs font-medium
+                                ${done ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>
                 {done ? '✓' : '○'} {label}
               </span>
             ))}
           </div>
         </div>
-        <Link
-          href="/worker-profile"
-          className="px-3 py-2 bg-amber-500 hover:bg-amber-600 text-white text-sm
-                     font-semibold rounded-xl transition-colors shrink-0"
-        >
+        <Link href="/worker-profile"
+              className="px-3 py-2 bg-amber-500 hover:bg-amber-600 text-white text-sm
+                         font-semibold rounded-xl transition-colors shrink-0">
           Edit Profile
         </Link>
       </div>
@@ -55,33 +65,39 @@ function ProfileBanner({ profile }) {
 }
 
 export default function WorkerDashboardPage() {
-  const { user, logout }                        = usePublicAuthStore();
+  const { user, logout }                       = usePublicAuthStore();
   const { getWorkerProfile, setWorkerAvailability } = useUserStore();
+  const {
+    workerBookings, workerBookingsLoading,
+    subscribeWorkerBookings, unsubscribeWorkerBookings,
+    acceptBooking, rejectBooking, completeBooking,
+  }                                            = useBookingStore();
   const toast = useToast((s) => s.show);
 
-  const [profile,  setProfile]  = useState(null);
-  const [loading,  setLoading]  = useState(true);
-  const [toggling, setToggling] = useState(false);
+  const [profile,      setProfile]      = useState(null);
+  const [loading,      setLoading]      = useState(true);
+  const [toggling,     setToggling]     = useState(false);
+  const [actionId,     setActionId]     = useState(null);
+  const [statusFilter, setStatusFilter] = useState('pending');
 
   useEffect(() => {
     if (!user?.uid) return;
     getWorkerProfile(user.uid)
       .then(setProfile)
-      .catch((err) => console.error('[WorkerDashboard]', err.message))
+      .catch(console.error)
       .finally(() => setLoading(false));
+    subscribeWorkerBookings(user.uid);
+    return () => unsubscribeWorkerBookings();
   }, [user?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function handleAvailabilityToggle() {
+  async function handleAvailability() {
     if (!profile || toggling) return;
     setToggling(true);
-    const newValue = !profile.isAvailable;
+    const newVal = !profile.isAvailable;
     try {
-      await setWorkerAvailability(user.uid, newValue);
-      setProfile((p) => ({ ...p, isAvailable: newValue }));
-      toast(
-        newValue ? 'You are now visible to customers!' : 'You are now hidden from search.',
-        newValue ? 'success' : 'info',
-      );
+      await setWorkerAvailability(user.uid, newVal);
+      setProfile((p) => ({ ...p, isAvailable: newVal }));
+      toast(newVal ? 'You are now visible to customers!' : 'You are now hidden.', 'success');
     } catch (err) {
       toast(err.message ?? 'Update failed.', 'error');
     } finally {
@@ -89,13 +105,27 @@ export default function WorkerDashboardPage() {
     }
   }
 
-  if (loading) {
-    return (
-      <div className="flex justify-center py-24">
-        <LoadingSpinner size="lg" label="Loading dashboard…" />
-      </div>
-    );
+  async function doAction(fn, bookingId, booking) {
+    setActionId(bookingId);
+    try {
+      await fn(bookingId, booking);
+      toast('Updated successfully.', 'success');
+    } catch (err) {
+      toast(err.message ?? 'Action failed.', 'error');
+    } finally {
+      setActionId(null);
+    }
   }
+
+  const pendingCount   = workerBookings.filter((b) => b.status === 'pending').length;
+  const completedCount = workerBookings.filter((b) => b.status === 'completed').length;
+  const totalEarnings  = workerBookings
+    .filter((b) => b.status === 'completed' && b.paymentStatus === 'paid')
+    .reduce((sum, b) => sum + (b.priceQuoted ?? 0), 0);
+
+  const filteredBookings = statusFilter === 'all'
+    ? workerBookings
+    : workerBookings.filter((b) => b.status === statusFilter);
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">
@@ -110,35 +140,30 @@ export default function WorkerDashboardPage() {
             Hello, {user?.name?.split(' ')[0] ?? 'Worker'}! 👷
           </h1>
           <p className="text-gray-400 text-sm mt-0.5">
-            {profile?.categoryName
-              ? `📦 ${profile.categoryName}`
-              : 'Set your category in profile settings'}
+            {profile?.categoryName ? `📦 ${profile.categoryName}` : 'Set your category in profile'}
           </p>
         </div>
         <div className="flex items-center gap-3">
-          <Link
-            href="/worker-profile"
-            className="px-4 py-2.5 rounded-xl border border-gray-200 text-gray-600
-                       text-sm font-medium transition-colors hover:border-gray-300"
-          >
+          <NotificationBell />
+          <Link href="/worker-profile"
+                className="px-4 py-2.5 rounded-xl border border-gray-200 text-gray-600
+                           text-sm font-medium hover:border-gray-300 transition-colors">
             Edit Profile
           </Link>
-          <button
-            onClick={logout}
-            className="px-4 py-2.5 rounded-xl border border-gray-200 text-gray-500
-                       text-sm font-medium transition-colors hover:text-gray-700"
-          >
+          <button onClick={logout}
+                  className="px-4 py-2.5 rounded-xl border border-gray-200 text-gray-500
+                             text-sm font-medium transition-colors">
             Sign out
           </button>
         </div>
       </div>
 
-      {/* Profile completion banner */}
-      {profile && <ProfileBanner profile={profile} />}
+      {/* Profile completion */}
+      {!loading && profile && <ProfileBanner profile={profile} />}
 
       {/* Availability toggle */}
       {profile && (
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6
+        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5
                         flex items-center justify-between gap-4">
           <div>
             <h3 className="font-bold text-gray-900">Availability</h3>
@@ -149,17 +174,15 @@ export default function WorkerDashboardPage() {
             </p>
           </div>
           <button
-            onClick={handleAvailabilityToggle}
+            onClick={handleAvailability}
             disabled={toggling}
-            aria-label="Toggle availability"
-            className={`relative w-14 h-7 rounded-full cursor-pointer transition-colors duration-200
+            className={`relative w-14 h-7 rounded-full cursor-pointer transition-colors
                         ${profile.isAvailable ? 'bg-green-500' : 'bg-gray-300'}
                         ${toggling ? 'opacity-60' : ''}`}
           >
-            <span
-              className={`absolute top-1 w-5 h-5 bg-white rounded-full shadow transition-transform duration-200
-                          ${profile.isAvailable ? 'translate-x-8' : 'translate-x-1'}`}
-            />
+            <span className={`absolute top-1 w-5 h-5 bg-white rounded-full shadow
+                              transition-transform
+                              ${profile.isAvailable ? 'translate-x-8' : 'translate-x-1'}`} />
           </button>
         </div>
       )}
@@ -167,10 +190,10 @@ export default function WorkerDashboardPage() {
       {/* Stats */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         {[
-          { label: 'Rating',       value: profile ? profile.rating.toFixed(1) : '—', icon: '⭐' },
-          { label: 'Reviews',      value: profile?.reviewCount ?? 0,                  icon: '💬' },
-          { label: 'Bookings',     value: '0',                                        icon: '📋' },
-          { label: 'This Month',   value: '₹0',                                       icon: '💰' },
+          { label: 'Total Bookings', value: workerBookings.length, icon: '📋' },
+          { label: 'New Requests',   value: pendingCount,           icon: '🔔' },
+          { label: 'Completed',      value: completedCount,         icon: '✅' },
+          { label: 'Paid Earnings',  value: formatPrice(totalEarnings), icon: '💰' },
         ].map(({ label, value, icon }) => (
           <div key={label}
                className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 text-center">
@@ -181,24 +204,137 @@ export default function WorkerDashboardPage() {
         ))}
       </div>
 
-      {/* Bookings placeholder */}
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="font-bold text-gray-900">Booking Requests</h2>
-          <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold
-                           bg-gray-100 text-gray-500">
-            Coming in Part 5
-          </span>
+      {/* Booking requests */}
+      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+        <div className="px-6 py-4 border-b border-gray-100">
+          <h2 className="font-bold text-gray-900 mb-3">Booking Requests</h2>
+          <div className="flex gap-1 bg-gray-100 rounded-xl p-1">
+            {[
+              { id: 'pending',   label: `New (${pendingCount})`     },
+              { id: 'accepted',  label: 'Accepted'                   },
+              { id: 'completed', label: `Done (${completedCount})`   },
+              { id: 'all',       label: 'All'                        },
+            ].map(({ id, label }) => (
+              <button
+                key={id}
+                onClick={() => setStatusFilter(id)}
+                className={`flex-1 py-1.5 rounded-lg text-xs font-semibold transition-colors
+                            ${statusFilter === id
+                              ? 'bg-white text-gray-900 shadow-sm'
+                              : 'text-gray-500 hover:text-gray-700'}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="text-center py-8">
-          <p className="text-4xl mb-3">📥</p>
-          <p className="font-medium text-gray-500">No booking requests yet</p>
-          <p className="text-sm text-gray-400 mt-1">
-            {profile?.isAvailable
-              ? 'Complete your profile to attract customers.'
-              : 'Turn on availability above to start receiving requests.'}
-          </p>
-        </div>
+
+        {workerBookingsLoading ? (
+          <div className="flex justify-center py-12">
+            <LoadingSpinner size="md" label="Loading requests…" />
+          </div>
+        ) : filteredBookings.length === 0 ? (
+          <div className="px-6 py-12 text-center">
+            <p className="text-4xl mb-3">📥</p>
+            <p className="font-medium text-gray-500">
+              {statusFilter === 'pending' ? 'No new requests' : `No ${statusFilter} bookings`}
+            </p>
+            {statusFilter === 'pending' && !profile?.isAvailable && (
+              <p className="text-sm text-gray-400 mt-1">
+                Turn on availability above to start receiving bookings.
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className="divide-y divide-gray-50">
+            {filteredBookings.map((booking) => {
+              const statusInfo = STATUS_STYLES[booking.status] ?? STATUS_STYLES.pending;
+              const isActing   = actionId === booking.id;
+
+              return (
+                <div key={booking.id} className="p-5 space-y-3">
+                  {/* Top row */}
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h3 className="font-bold text-gray-900">{booking.customerName}</h3>
+                        <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold
+                                          ${statusInfo.color}`}>
+                          {statusInfo.label}
+                        </span>
+                      </div>
+                      <p className="text-gray-500 text-sm">{booking.categoryName}</p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className="font-bold text-gray-900">{formatPrice(booking.priceQuoted)}</p>
+                      <p className={`text-xs ${booking.paymentStatus === 'paid' ? 'text-green-600' : 'text-gray-400'}`}>
+                        {booking.paymentStatus === 'paid' ? 'Paid' : 'Unpaid'}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Details */}
+                  <div className="text-sm space-y-1">
+                    <p className="flex gap-2">
+                      <span className="text-gray-400">📅</span>
+                      <span className="text-gray-700">{formatDateTime(booking.scheduledAt)}</span>
+                    </p>
+                    <p className="flex gap-2">
+                      <span className="text-gray-400">📍</span>
+                      <span className="text-gray-700 truncate">{booking.address}</span>
+                    </p>
+                    {booking.description && (
+                      <p className="flex gap-2">
+                        <span className="text-gray-400">📝</span>
+                        <span className="text-gray-600 line-clamp-2">{booking.description}</span>
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Actions */}
+                  {booking.status === 'pending' && (
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => doAction(acceptBooking, booking.id, booking)}
+                        disabled={isActing}
+                        className="flex-1 py-2.5 bg-green-600 hover:bg-green-700 text-white
+                                   text-sm font-semibold rounded-xl transition-colors
+                                   disabled:opacity-50 flex items-center justify-center gap-2"
+                      >
+                        {isActing
+                          ? <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                          : '✓ Accept'}
+                      </button>
+                      <button
+                        onClick={() => doAction(rejectBooking, booking.id, booking)}
+                        disabled={isActing}
+                        className="flex-1 py-2.5 border-2 border-red-200 text-red-600 text-sm
+                                   font-semibold rounded-xl hover:bg-red-50 transition-colors
+                                   disabled:opacity-50"
+                      >
+                        ✗ Decline
+                      </button>
+                    </div>
+                  )}
+
+                  {booking.status === 'accepted' && (
+                    <button
+                      onClick={() => doAction(completeBooking, booking.id, booking)}
+                      disabled={isActing}
+                      className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white
+                                 text-sm font-semibold rounded-xl transition-colors
+                                 disabled:opacity-50 flex items-center justify-center gap-2"
+                    >
+                      {isActing
+                        ? <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                        : '🏆 Mark as Completed'}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

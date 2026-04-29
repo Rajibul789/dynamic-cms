@@ -1,11 +1,11 @@
 'use client';
-
 import { useEffect }          from 'react';
 import Link                   from 'next/link';
 import { usePublicAuthStore } from '@/store/publicAuthStore';
 import { useUserStore }       from '@/store/userStore';
 import NearbyWorkers          from '@/components/public/NearbyWorkers';
 import LoadingSpinner         from '@/components/shared/LoadingSpinner';
+import NotificationBell       from '@/components/public/NotificationBell';
 
 export default function CustomerDashboardPage() {
   const { user, logout } = usePublicAuthStore();
@@ -23,7 +23,6 @@ export default function CustomerDashboardPage() {
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-8">
-
       {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-4">
         <div>
@@ -37,8 +36,8 @@ export default function CustomerDashboardPage() {
             Find skilled professionals near you.
           </p>
         </div>
-
         <div className="flex items-center gap-3">
+          <NotificationBell />
           <Link
             href="/services"
             className="px-5 py-2.5 rounded-xl text-white text-sm font-semibold
@@ -60,9 +59,9 @@ export default function CustomerDashboardPage() {
       {/* Quick stats */}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
         {[
-          { label: 'Workers Available', value: publicWorkers.length,                                   icon: '👷' },
-          { label: 'Categories',        value: [...new Set(publicWorkers.map(w => w.categoryId))].length, icon: '🗂'  },
-          { label: 'Verified Pros',     value: publicWorkers.filter(w => w.isVerified).length,         icon: '✅' },
+          { label: 'Workers Available', value: publicWorkers.length,                                        icon: '👷' },
+          { label: 'Categories',        value: [...new Set(publicWorkers.map(w => w.categoryId))].length,   icon: '🗂'  },
+          { label: 'Verified Pros',     value: publicWorkers.filter(w => w.isVerified).length,              icon: '✅' },
         ].map(({ label, value, icon }) => (
           <div key={label} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
             <p className="text-3xl mb-2">{icon}</p>

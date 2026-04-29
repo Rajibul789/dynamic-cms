@@ -11,6 +11,7 @@ const NAV = [
   { href: '/categories',   label: 'Categories', icon: '🗂',  exact: true },
   { href: '/users',        label: 'Users',      icon: '👤', exact: true },
   { href: '/workers-admin', label: 'Workers',   icon: '👷', exact: true },
+  { href: '/bookings',     label: 'Bookings',   icon: '📋', exact: true },
   { href: '/media',        label: 'Media',      icon: '🖼',  exact: true },
   { href: '/settings',     label: 'Settings',   icon: '⚙',  exact: true },
 ];
