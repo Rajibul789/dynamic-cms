@@ -13,8 +13,14 @@ const WORKER_PREFIXES   = ['/worker-dashboard', '/worker-profile'];
 
 // These paths are always public — never intercepted
 const PUBLIC_PREFIXES = [
-  '/auth', '/api', '/_next', '/favicon',
-  '/home', '/services',
+  '/auth',
+  '/admin/login',
+  '/worker/login',
+  '/api',
+  '/_next',
+  '/favicon',
+  '/home',
+  '/services',
 ];
 
 // Where each role lands after login (used for wrong-role redirects)

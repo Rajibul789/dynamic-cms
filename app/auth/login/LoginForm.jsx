@@ -5,62 +5,40 @@ import { useForm }                    from 'react-hook-form';
 import { zodResolver }                from '@hookform/resolvers/zod';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link                           from 'next/link';
-import { usePublicAuthStore, ROLE_REDIRECTS } from '@/store/publicAuthStore';
+import { usePublicAuthStore }         from '@/store/publicAuthStore';
 import { loginSchema }                from '@/lib/validators/schemas';
+import { UserIcon, LockIcon, SpinnerIcon, ArrowRightIcon } from '@/components/icons';
 
 const MAX_ATTEMPTS = 5;
 const LOCKOUT_MS   = 15 * 60 * 1000;
-const LS_KEY       = 'cms_login_bf';
-// Key to track whether the user recently completed a password reset
+const LS_KEY       = 'cms_customer_login_bf';
 const RESET_KEY    = 'cms_recent_reset';
 
-function readBF()  { try { return JSON.parse(localStorage.getItem(LS_KEY)    ?? 'null') ?? { count: 0, lockedUntil: null }; } catch { return { count: 0, lockedUntil: null }; } }
+function readBF()  { try { return JSON.parse(localStorage.getItem(LS_KEY) ?? 'null') ?? { count: 0, lockedUntil: null }; } catch { return { count: 0, lockedUntil: null }; } }
 function writeBF(v){ try { localStorage.setItem(LS_KEY, JSON.stringify(v)); } catch {} }
 function clearBF() { try { localStorage.removeItem(LS_KEY); } catch {} }
 function toMMSS(s) { return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
-
-/**
- * Sets a flag in localStorage indicating a reset was recently requested.
- * Expires after 10 minutes — long enough for the user to check email, reset,
- * and come back. Used to show the post-reset hint on login failure.
- */
-function markRecentReset() {
-  try {
-    localStorage.setItem(RESET_KEY, String(Date.now()));
-  } catch {}
-}
-
-function wasRecentReset() {
-  try {
-    const t = parseInt(localStorage.getItem(RESET_KEY) ?? '0', 10);
-    return t > 0 && Date.now() - t < 10 * 60 * 1000; // 10-minute window
-  } catch { return false; }
-}
-
-function clearRecentReset() {
-  try { localStorage.removeItem(RESET_KEY); } catch {}
-}
+function wasRecentReset() { try { const t = parseInt(localStorage.getItem(RESET_KEY) ?? '0', 10); return t > 0 && Date.now() - t < 10 * 60 * 1000; } catch { return false; } }
+function clearRecentReset() { try { localStorage.removeItem(RESET_KEY); } catch {} }
 
 export default function LoginForm() {
   const router       = useRouter();
   const searchParams = useSearchParams();
   const redirectTo   = searchParams.get('redirect');
-  // Detect if user arrived from the forgot-password flow
   const fromReset    = searchParams.get('from') === 'reset';
 
   const { login } = usePublicAuthStore();
 
-  const [serverError,      setServerError]      = useState('');
-  const [showResetHint,    setShowResetHint]     = useState(false);
-  const [isLocked,         setIsLocked]          = useState(false);
-  const [lockSeconds,      setLockSeconds]       = useState(0);
-  const [submitting,       setSubmitting]        = useState(false);
+  const [serverError,   setServerError]   = useState('');
+  const [showResetHint, setShowResetHint] = useState(false);
+  const [isLocked,      setIsLocked]      = useState(false);
+  const [lockSeconds,   setLockSeconds]   = useState(0);
+  const [submitting,    setSubmitting]    = useState(false);
 
   const { register, handleSubmit, formState: { errors } } = useForm({
     resolver: zodResolver(loginSchema),
   });
 
-  // On mount: check for lockout + check if user recently reset their password
   useEffect(() => {
     const bf = readBF();
     if (bf.lockedUntil && Date.now() < bf.lockedUntil) {
@@ -69,23 +47,15 @@ export default function LoginForm() {
     } else if (bf.lockedUntil) {
       clearBF();
     }
-
-    // Show the reset hint banner if the user came from the reset flow
-    if (fromReset || wasRecentReset()) {
-      setShowResetHint(true);
-    }
+    if (fromReset || wasRecentReset()) setShowResetHint(true);
   }, [fromReset]);
 
-  // Countdown while locked
   useEffect(() => {
     if (!isLocked) return;
     const id = setInterval(() => {
       const bf = readBF();
       if (!bf.lockedUntil || Date.now() >= bf.lockedUntil) {
-        clearBF();
-        setIsLocked(false);
-        setLockSeconds(0);
-        setServerError('');
+        clearBF(); setIsLocked(false); setLockSeconds(0); setServerError('');
       } else {
         setLockSeconds(Math.ceil((bf.lockedUntil - Date.now()) / 1000));
       }
@@ -100,15 +70,22 @@ export default function LoginForm() {
 
     try {
       const user = await login(email, password);
+
+      // Customer login — if admin accidentally logs in here, redirect appropriately
+      const ROLE_REDIRECTS = {
+        customer:   '/customer-dashboard',
+        worker:     '/worker-dashboard',
+        admin:      '/dashboard',
+        superadmin: '/dashboard',
+        editor:     '/dashboard',
+      };
+
       clearBF();
       clearRecentReset();
-
-      const destination = redirectTo ?? ROLE_REDIRECTS[user.role] ?? '/auth/login';
-      router.replace(destination);
+      router.replace(redirectTo ?? ROLE_REDIRECTS[user.role] ?? '/customer-dashboard');
     } catch (err) {
       const bf = readBF();
       bf.count = (bf.count ?? 0) + 1;
-
       if (bf.count >= MAX_ATTEMPTS) {
         bf.lockedUntil = Date.now() + LOCKOUT_MS;
         bf.count       = 0;
@@ -117,23 +94,9 @@ export default function LoginForm() {
         setLockSeconds(Math.ceil(LOCKOUT_MS / 1000));
       } else {
         writeBF(bf);
-        const left     = MAX_ATTEMPTS - bf.count;
-        const isWrongPw =
-          err.code === 'auth/wrong-password' ||
-          err.code === 'auth/invalid-credential' ||
-          err.message?.toLowerCase().includes('password') ||
-          err.message?.toLowerCase().includes('credential');
-
-        let msg = isWrongPw
-          ? `Incorrect password. ${left} attempt(s) remaining.`
-          : `${err.message || 'Login failed.'} ${left} attempt(s) remaining.`;
-
-        setServerError(msg);
-
-        // If user recently reset their password, also surface the delay hint
-        if (isWrongPw && wasRecentReset()) {
-          setShowResetHint(true);
-        }
+        const left = MAX_ATTEMPTS - bf.count;
+        setServerError(`Incorrect email or password. ${left} attempt(s) remaining.`);
+        if (wasRecentReset()) setShowResetHint(true);
       }
     } finally {
       setSubmitting(false);
@@ -141,80 +104,64 @@ export default function LoginForm() {
   }
 
   const inputCls =
-    'w-full px-4 py-3 rounded-xl bg-admin-bg border border-admin-border text-admin-text text-sm ' +
-    'placeholder-admin-muted/40 focus:outline-none focus:ring-2 focus:ring-brand-500 ' +
-    'focus:border-transparent disabled:opacity-40 disabled:cursor-not-allowed transition-colors';
+    'w-full px-4 py-3 rounded-xl border border-gray-200 text-gray-900 text-sm ' +
+    'placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 ' +
+    'focus:border-transparent disabled:opacity-40 transition-colors bg-white';
 
   return (
     <div className="w-full max-w-md">
 
       {/* Header */}
       <div className="text-center mb-8">
-        <div className="inline-flex items-center justify-center w-16 h-16 bg-brand-600
+        <div className="inline-flex items-center justify-center w-16 h-16 bg-blue-600
                         rounded-2xl mb-4 shadow-lg">
-          <svg className="w-9 h-9 text-white" fill="none" viewBox="0 0 24 24"
-               stroke="currentColor" strokeWidth={1.5}>
-            <path strokeLinecap="round" strokeLinejoin="round"
-              d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
-          </svg>
+          <UserIcon className="w-8 h-8 text-white" />
         </div>
-        <h1 className="text-3xl font-bold text-admin-text tracking-tight">Sign In</h1>
-        <p className="text-admin-muted mt-2 text-sm">
-          Admin, customer, or worker — sign in to your account
+        <h1 className="text-3xl font-bold text-gray-900 tracking-tight">Welcome Back</h1>
+        <p className="text-gray-500 mt-2 text-sm">
+          Sign in to your customer account
         </p>
       </div>
 
-      <div className="bg-admin-card border border-admin-border rounded-2xl p-8 shadow-xl">
+      <div className="bg-white border border-gray-100 rounded-2xl p-8 shadow-xl">
 
-        {/* Post-reset delay hint — shown when user recently reset their password */}
+        {/* Reset hint */}
         {showResetHint && (
-          <div className="mb-5 rounded-xl bg-blue-500/10 border border-blue-500/20 p-4
-                          animate-fade-in">
+          <div className="mb-5 rounded-xl bg-blue-50 border border-blue-200 p-4 animate-fade-in">
             <div className="flex items-start gap-3">
-              <span className="text-blue-400 text-lg shrink-0">ℹ</span>
-              <div>
-                <p className="text-blue-300 text-sm font-semibold mb-1">
+              <LockIcon className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+              <div className="flex-1">
+                <p className="text-blue-800 text-sm font-semibold mb-0.5">
                   Recently reset your password?
                 </p>
-                <p className="text-blue-300/80 text-xs leading-relaxed">
+                <p className="text-blue-700 text-xs leading-relaxed">
                   If you just reset your password, please wait a few seconds before
-                  logging in again. Firebase updates your password immediately and
-                  invalidates the old one — but your browser may briefly cache your
-                  previous session. If login fails, wait 5–10 seconds and try once more.
+                  logging in. If login fails, wait 5–10 seconds and try once more.
                 </p>
               </div>
-              <button
-                onClick={() => setShowResetHint(false)}
-                className="text-blue-400/60 hover:text-blue-400 transition-colors shrink-0 -mt-0.5"
-                aria-label="Dismiss"
-              >
+              <button onClick={() => setShowResetHint(false)}
+                      className="text-blue-400 hover:text-blue-600 transition-colors text-lg -mt-0.5">
                 ×
               </button>
             </div>
           </div>
         )}
 
-        {/* Lockout banner */}
         {isLocked && (
-          <div className="mb-6 rounded-xl bg-red-500/10 border border-red-500/25 p-4">
-            <p className="font-semibold text-red-400 mb-1">Account Temporarily Locked</p>
-            <p className="text-red-300 text-sm">
-              5 failed attempts. Try again in{' '}
-              <span className="font-mono font-bold text-red-200">
-                {toMMSS(lockSeconds)}
-              </span>.
+          <div className="mb-6 rounded-xl bg-red-50 border border-red-200 p-4">
+            <p className="font-semibold text-red-700 mb-1">Account Temporarily Locked</p>
+            <p className="text-red-600 text-sm">
+              Try again in{' '}
+              <span className="font-mono font-bold">{toMMSS(lockSeconds)}</span>.
             </p>
           </div>
         )}
 
-        {/* Login failure error */}
         {serverError && !isLocked && (
-          <div className="mb-5 rounded-xl bg-red-500/10 border border-red-500/20
-                          px-4 py-3 animate-fade-in">
-            <p className="text-red-400 text-sm">{serverError}</p>
-            {/* Contextual post-reset hint inline with the error */}
+          <div className="mb-5 rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-red-700 text-sm">
+            {serverError}
             {showResetHint && (
-              <p className="text-red-300/70 text-xs mt-1.5 leading-relaxed">
+              <p className="text-red-500 text-xs mt-1.5">
                 If you just reset your password, please wait a few seconds and try again.
               </p>
             )}
@@ -222,82 +169,81 @@ export default function LoginForm() {
         )}
 
         <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-5">
-
-          {/* Email */}
           <div>
-            <label htmlFor="email"
-                   className="block text-sm font-medium text-admin-muted mb-1.5">
-              Email address
+            <label htmlFor="email" className="block text-sm font-medium text-gray-700 mb-1.5">
+              Email Address
             </label>
             <input
-              id="email"
-              type="email"
-              autoComplete="email"
-              disabled={isLocked || submitting}
-              placeholder="you@example.com"
+              id="email" type="email" autoComplete="email"
+              disabled={isLocked || submitting} placeholder="you@example.com"
               {...register('email')}
               className={inputCls}
             />
-            {errors.email && (
-              <p className="mt-1.5 text-xs text-red-400">{errors.email.message}</p>
-            )}
+            {errors.email && <p className="mt-1.5 text-xs text-red-500">{errors.email.message}</p>}
           </div>
 
-          {/* Password */}
           <div>
             <div className="flex items-center justify-between mb-1.5">
-              <label htmlFor="password"
-                     className="block text-sm font-medium text-admin-muted">
+              <label htmlFor="password" className="text-sm font-medium text-gray-700">
                 Password
               </label>
-              {/* "Forgot Password?" link — placed next to the label */}
-              <Link
-                href="/auth/forgot-password"
-                className="text-xs text-brand-400 hover:text-brand-300 font-medium
-                           transition-colors"
-              >
+              <Link href="/auth/forgot-password"
+                    className="text-xs text-blue-600 hover:text-blue-800 font-medium transition-colors">
                 Forgot password?
               </Link>
             </div>
             <input
-              id="password"
-              type="password"
-              autoComplete="current-password"
-              disabled={isLocked || submitting}
-              placeholder="••••••••"
+              id="password" type="password" autoComplete="current-password"
+              disabled={isLocked || submitting} placeholder="••••••••"
               {...register('password')}
               className={inputCls}
             />
-            {errors.password && (
-              <p className="mt-1.5 text-xs text-red-400">{errors.password.message}</p>
-            )}
+            {errors.password && <p className="mt-1.5 text-xs text-red-500">{errors.password.message}</p>}
           </div>
 
-          {/* Submit */}
           <button
             type="submit"
             disabled={isLocked || submitting}
-            className="w-full py-3 bg-brand-600 hover:bg-brand-700 text-white font-semibold
+            className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold
                        rounded-xl transition-colors disabled:opacity-40 disabled:cursor-not-allowed
                        flex items-center justify-center gap-2 text-sm"
           >
             {submitting ? (
               <>
-                <span className="w-4 h-4 border-2 border-white/30 border-t-white
-                                 rounded-full animate-spin" />
+                <SpinnerIcon className="w-4 h-4" />
                 Signing in…
               </>
-            ) : 'Sign in'}
+            ) : (
+              <>
+                Sign In
+                <ArrowRightIcon className="w-4 h-4" />
+              </>
+            )}
           </button>
         </form>
 
-        <p className="mt-6 text-center text-sm text-admin-muted">
-          Don't have an account?{' '}
-          <Link href="/auth/signup"
-                className="text-brand-400 hover:text-brand-300 font-semibold transition-colors">
-            Create one
-          </Link>
-        </p>
+        <div className="mt-6 pt-4 border-t border-gray-100 text-center text-sm text-gray-500">
+          <p>
+            Don't have an account?{' '}
+            <Link href="/auth/signup"
+                  className="text-blue-600 hover:text-blue-800 font-semibold transition-colors">
+              Create one free
+            </Link>
+          </p>
+          <p className="mt-2 text-xs text-gray-400">
+            Worker?{' '}
+            <Link href="/worker/login"
+                  className="text-blue-500 hover:text-blue-700 transition-colors">
+              Worker login
+            </Link>
+            {' · '}
+            Admin?{' '}
+            <Link href="/admin/login"
+                  className="text-blue-500 hover:text-blue-700 transition-colors">
+              Admin login
+            </Link>
+          </p>
+        </div>
       </div>
     </div>
   );

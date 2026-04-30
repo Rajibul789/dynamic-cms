@@ -1,7 +1,50 @@
 export const dynamic = 'force-dynamic';
 
-import { NextResponse }                                        from 'next/server';
-import { requireAuthOrRespond, enforceSameOrigin }             from '@/lib/auth/middleware';
+import { NextResponse }                                from 'next/server';
+import { requireAuthOrRespond, enforceSameOrigin }     from '@/lib/auth/middleware';
+
+/**
+ * Reads the Razorpay Key ID from:
+ * 1. Environment variable RAZORPAY_KEY_ID (Option A — recommended)
+ * 2. Firestore settings/global.razorpayKeyId (Option B — admin panel)
+ *
+ * Option A always takes priority.
+ */
+async function getRazorpayCredentials() {
+  // Option A — environment variables (recommended)
+  if (process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET) {
+    return {
+      keyId:        process.env.RAZORPAY_KEY_ID,
+      keySecret:    process.env.RAZORPAY_KEY_SECRET,
+      merchantName: process.env.RAZORPAY_MERCHANT_NAME || 'HYS Services',
+      source:       'env',
+    };
+  }
+
+  // Option B — Firestore admin panel settings
+  const mode = process.env.NEXT_PUBLIC_BACKEND_MODE;
+  if (mode === 'firebase') {
+    try {
+      const { getFirestore } = await import('firebase-admin/firestore');
+      const snap = await getFirestore().doc('settings/global').get();
+      if (snap.exists) {
+        const data = snap.data();
+        if (data.razorpayKeyId && data.razorpayKeySecret) {
+          return {
+            keyId:        data.razorpayKeyId,
+            keySecret:    data.razorpayKeySecret,
+            merchantName: data.razorpayMerchantName || 'HYS Services',
+            source:       'firestore',
+          };
+        }
+      }
+    } catch (err) {
+      console.error('[payments] Failed to read Razorpay credentials from Firestore:', err.message);
+    }
+  }
+
+  return null;
+}
 
 export async function POST(req) {
   const corsErr = enforceSameOrigin(req);
@@ -20,22 +63,27 @@ export async function POST(req) {
     return NextResponse.json({ message: 'bookingId is required.' }, { status: 422 });
   }
 
-  // When payment is disabled — return a stub so the UI still works
+  // Stub mode — payment not enabled
   if (process.env.NEXT_PUBLIC_PAYMENT_ENABLED !== 'true') {
     return NextResponse.json({
       orderId:       `stub_${Date.now()}`,
       keyId:         'not_configured',
       amountInPaise: amountInPaise ?? 0,
+      merchantName:  'HYS Services',
       stub:          true,
     });
   }
 
-  const keyId     = process.env.RAZORPAY_KEY_ID;
-  const keySecret = process.env.RAZORPAY_KEY_SECRET;
+  const creds = await getRazorpayCredentials();
 
-  if (!keyId || !keySecret) {
+  if (!creds) {
     return NextResponse.json(
-      { message: 'Razorpay credentials not configured. Add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.' },
+      {
+        message:
+          'Razorpay credentials not configured. ' +
+          'Option A: Add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET to .env.local. ' +
+          'Option B: Go to Admin Panel → Settings → Payment Settings.',
+      },
       { status: 500 },
     );
   }
@@ -47,8 +95,7 @@ export async function POST(req) {
     );
   }
 
-  // Call Razorpay REST API — secret key stays on the server
-  const credentials = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
+  const credentials = Buffer.from(`${creds.keyId}:${creds.keySecret}`).toString('base64');
 
   let rzpRes;
   try {
@@ -79,9 +126,11 @@ export async function POST(req) {
   }
 
   const order = await rzpRes.json();
+
   return NextResponse.json({
     orderId:       order.id,
-    keyId,
+    keyId:         creds.keyId,
+    merchantName:  creds.merchantName,
     amountInPaise: order.amount,
   });
 }

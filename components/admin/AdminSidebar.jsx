@@ -4,23 +4,27 @@ import { useState, useEffect } from 'react';
 import Link                    from 'next/link';
 import { usePathname }         from 'next/navigation';
 import { useAuthStore }        from '@/store/authStore';
+import {
+  DashboardIcon, PageIcon, CategoryIcon, UserIcon,
+  WorkerIcon, BookingIcon, MediaIcon, SettingsIcon, TrashIcon,
+} from '@/components/icons';
 
 const NAV = [
-  { href: '/dashboard',    label: 'Dashboard',  icon: '◫',  exact: true },
-  { href: '/pages',        label: 'Pages',      icon: '📄', exact: true },
-  { href: '/categories',   label: 'Categories', icon: '🗂',  exact: true },
-  { href: '/users',        label: 'Users',      icon: '👤', exact: true },
-  { href: '/workers-admin', label: 'Workers',   icon: '👷', exact: true },
-  { href: '/bookings',     label: 'Bookings',   icon: '📋', exact: true },
-  { href: '/media',        label: 'Media',      icon: '🖼',  exact: true },
-  { href: '/settings',     label: 'Settings',   icon: '⚙',  exact: true },
+  { href: '/dashboard',     label: 'Dashboard',  Icon: DashboardIcon, exact: true },
+  { href: '/pages',         label: 'Pages',       Icon: PageIcon,      exact: true },
+  { href: '/categories',    label: 'Categories',  Icon: CategoryIcon,  exact: true },
+  { href: '/users',         label: 'Users',       Icon: UserIcon,      exact: true },
+  { href: '/workers-admin', label: 'Workers',     Icon: WorkerIcon,    exact: true },
+  { href: '/bookings',      label: 'Bookings',    Icon: BookingIcon,   exact: true },
+  { href: '/media',         label: 'Media',       Icon: MediaIcon,     exact: true },
+  { href: '/settings',      label: 'Settings',    Icon: SettingsIcon,  exact: true },
 ];
 
 const NAV_SECONDARY = [
-  { href: '/pages/trash', label: 'Trash', icon: '🗑', exact: true },
+  { href: '/pages/trash', label: 'Trash', Icon: TrashIcon, exact: true },
 ];
 
-function NavLink({ href, label, icon, exact, onClick }) {
+function NavLink({ href, label, Icon, exact, onClick }) {
   const pathname = usePathname();
   const active   = exact
     ? pathname === href
@@ -33,12 +37,10 @@ function NavLink({ href, label, icon, exact, onClick }) {
       className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium
                   transition-all duration-150
                   ${active
-                    ? 'bg-brand-600/20 text-brand-400 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]'
+                    ? 'bg-brand-600/20 text-brand-400'
                     : 'text-admin-muted hover:bg-white/[0.05] hover:text-admin-text'}`}
     >
-      <span className={`text-base transition-transform duration-150 ${active ? 'scale-110' : ''}`}>
-        {icon}
-      </span>
+      <Icon className="w-4 h-4 shrink-0" />
       <span>{label}</span>
       {active && (
         <span className="ml-auto w-1.5 h-1.5 rounded-full bg-brand-400" />

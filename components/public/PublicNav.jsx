@@ -1,39 +1,42 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import Link                    from 'next/link';
-import { usePathname }         from 'next/navigation';
-import { usePublicAuthStore, ROLE_REDIRECTS } from '@/store/publicAuthStore';
+import { useEffect, useState }  from 'react';
+import Link                     from 'next/link';
+import { usePathname }          from 'next/navigation';
+import {
+  usePublicAuthStore,
+  ROLE_REDIRECTS,
+}                               from '@/store/publicAuthStore';
+import {
+  HomeIcon, ServicesIcon, UserIcon,
+  DashboardIcon, MenuIcon, CloseIcon, LogoutIcon,
+}                               from '@/components/icons';
 
 const NAV_LINKS = [
-  { href: '/home',     label: 'Home'     },
-  { href: '/services', label: 'Services' },
+  { href: '/home',     label: 'Home',     Icon: HomeIcon     },
+  { href: '/services', label: 'Services', Icon: ServicesIcon },
 ];
 
-export default function PublicNav({ siteName = 'My Site', logoUrl = '', primaryColor = '#3B82F6' }) {
+export default function PublicNav({
+  siteName     = 'HYS Services',
+  logoUrl      = '',
+  primaryColor = '#3B82F6',
+}) {
   const pathname = usePathname();
   const { user, isLoading, initialize, logout } = usePublicAuthStore();
+
   const [mobileOpen, setMobileOpen] = useState(false);
   const [scrolled,   setScrolled]   = useState(false);
 
-  // Initialize auth state once
-  useEffect(() => {
-    initialize();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { initialize(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setMobileOpen(false); }, [pathname]);
 
-  // Close mobile menu on route change
-  useEffect(() => {
-    setMobileOpen(false);
-  }, [pathname]);
-
-  // Header shadow on scroll
   useEffect(() => {
     const handler = () => setScrolled(window.scrollY > 10);
     window.addEventListener('scroll', handler, { passive: true });
     return () => window.removeEventListener('scroll', handler);
   }, []);
 
-  // Prevent body scroll when mobile menu is open
   useEffect(() => {
     document.body.style.overflow = mobileOpen ? 'hidden' : '';
     return () => { document.body.style.overflow = ''; };
@@ -48,44 +51,54 @@ export default function PublicNav({ siteName = 'My Site', logoUrl = '', primaryC
     >
       <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
 
-        {/* Logo */}
+        {/* ── Logo — FIXED: always visible on all screen sizes ───────────── */}
         <Link
           href="/home"
-          className="flex items-center gap-3 shrink-0 hover:opacity-80 transition-opacity"
+          className="flex items-center gap-2.5 shrink-0 hover:opacity-80 transition-opacity
+                     min-w-0"
         >
           {logoUrl ? (
-            <img src={logoUrl} alt={siteName} className="h-9 w-auto object-contain" />
+            <img src={logoUrl} alt={siteName}
+                 className="h-8 w-auto object-contain flex-shrink-0" />
           ) : (
             <div
-              className="w-9 h-9 rounded-xl flex items-center justify-center
-                         text-white font-bold text-sm shadow-sm"
+              className="w-8 h-8 rounded-lg flex items-center justify-center
+                         text-white font-bold text-sm shadow-sm flex-shrink-0"
               style={{ backgroundColor: primaryColor }}
             >
-              {siteName[0]?.toUpperCase() ?? 'S'}
+              {siteName[0]?.toUpperCase() ?? 'H'}
             </div>
           )}
-          <span className="font-bold text-gray-900 text-lg tracking-tight hidden sm:block">
+          {/*
+            BUG FIX: Previously used `hidden sm:block` which hid the text on mobile.
+            Now uses flex with min-w-0 + truncate so text is always visible
+            but never overflows on small screens.
+          */}
+          <span className="font-bold text-gray-900 text-base sm:text-lg tracking-tight
+                           truncate max-w-[140px] sm:max-w-none">
             {siteName}
           </span>
         </Link>
 
-        {/* Desktop nav links */}
+        {/* ── Desktop nav ───────────────────────────────────────────────── */}
         <nav className="hidden md:flex items-center gap-1">
-          {NAV_LINKS.map(({ href, label }) => (
+          {NAV_LINKS.map(({ href, label, Icon }) => (
             <Link
               key={href}
               href={href}
-              className={`px-4 py-2 rounded-xl text-sm font-medium transition-colors
+              className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium
+                          transition-colors
                           ${pathname === href || pathname.startsWith(href + '/')
                             ? 'text-gray-900 bg-gray-100'
                             : 'text-gray-500 hover:text-gray-900 hover:bg-gray-50'}`}
             >
+              <Icon className="w-4 h-4" />
               {label}
             </Link>
           ))}
         </nav>
 
-        {/* Desktop auth buttons */}
+        {/* ── Desktop auth ──────────────────────────────────────────────── */}
         <div className="hidden md:flex items-center gap-2">
           {isLoading ? (
             <div className="w-8 h-8 border-2 border-gray-200 border-t-gray-500
@@ -94,16 +107,20 @@ export default function PublicNav({ siteName = 'My Site', logoUrl = '', primaryC
             <>
               <Link
                 href={dashboardHref}
-                className="px-4 py-2 rounded-xl text-sm font-semibold text-white shadow-sm"
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm
+                           font-semibold text-white shadow-sm transition-all"
                 style={{ backgroundColor: primaryColor }}
               >
+                <DashboardIcon className="w-4 h-4" />
                 My Dashboard
               </Link>
               <button
                 onClick={logout}
-                className="px-4 py-2 rounded-xl text-sm font-medium text-gray-500
-                           hover:text-gray-700 hover:bg-gray-100 transition-colors"
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm
+                           font-medium text-gray-500 hover:text-gray-700 hover:bg-gray-100
+                           transition-colors"
               >
+                <LogoutIcon className="w-4 h-4" />
                 Sign out
               </button>
             </>
@@ -111,14 +128,17 @@ export default function PublicNav({ siteName = 'My Site', logoUrl = '', primaryC
             <>
               <Link
                 href="/auth/login"
-                className="px-4 py-2 rounded-xl text-sm font-medium text-gray-600
-                           hover:text-gray-900 hover:bg-gray-50 transition-colors"
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm
+                           font-medium text-gray-600 hover:text-gray-900 hover:bg-gray-50
+                           transition-colors"
               >
+                <UserIcon className="w-4 h-4" />
                 Sign in
               </Link>
               <Link
                 href="/auth/signup"
-                className="px-4 py-2 rounded-xl text-sm font-semibold text-white shadow-sm"
+                className="px-4 py-2 rounded-xl text-sm font-semibold text-white
+                           shadow-sm transition-all"
                 style={{ backgroundColor: primaryColor }}
               >
                 Get Started
@@ -127,56 +147,55 @@ export default function PublicNav({ siteName = 'My Site', logoUrl = '', primaryC
           )}
         </div>
 
-        {/* Mobile hamburger */}
+        {/* ── Mobile hamburger ──────────────────────────────────────────── */}
         <button
           onClick={() => setMobileOpen(!mobileOpen)}
-          className="md:hidden p-2.5 rounded-xl text-gray-500 hover:bg-gray-100 transition-colors"
+          className="md:hidden p-2.5 rounded-xl text-gray-500 hover:bg-gray-100
+                     transition-colors flex-shrink-0"
           aria-label="Toggle menu"
         >
-          {mobileOpen ? (
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          ) : (
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5M3.75 17.25h16.5" />
-            </svg>
-          )}
+          {mobileOpen ? <CloseIcon /> : <MenuIcon />}
         </button>
       </div>
 
-      {/* Mobile menu */}
+      {/* ── Mobile menu ───────────────────────────────────────────────── */}
       {mobileOpen && (
         <div className="md:hidden border-t border-gray-100 bg-white animate-fade-in">
           <div className="max-w-6xl mx-auto px-4 py-4 space-y-1">
-            {NAV_LINKS.map(({ href, label }) => (
+            {NAV_LINKS.map(({ href, label, Icon }) => (
               <Link
                 key={href}
                 href={href}
-                className={`block px-4 py-3 rounded-xl text-sm font-medium transition-colors
+                className={`flex items-center gap-2.5 px-4 py-3 rounded-xl text-sm
+                            font-medium transition-colors
                             ${pathname === href
                               ? 'bg-gray-100 text-gray-900'
                               : 'text-gray-600 hover:bg-gray-50'}`}
               >
+                <Icon className="w-4 h-4" />
                 {label}
               </Link>
             ))}
+
             <div className="pt-3 border-t border-gray-100 space-y-2">
               {user ? (
                 <>
                   <Link
                     href={dashboardHref}
-                    className="block w-full px-4 py-3 rounded-xl text-center text-sm
-                               font-semibold text-white"
+                    className="flex items-center justify-center gap-2 w-full px-4 py-3
+                               rounded-xl text-sm font-semibold text-white"
                     style={{ backgroundColor: primaryColor }}
                   >
+                    <DashboardIcon className="w-4 h-4" />
                     My Dashboard
                   </Link>
                   <button
                     onClick={logout}
-                    className="block w-full px-4 py-3 rounded-xl text-sm font-medium
-                               text-gray-500 text-center hover:bg-gray-50 transition-colors"
+                    className="flex items-center justify-center gap-2 w-full px-4 py-3
+                               rounded-xl text-sm font-medium text-gray-500
+                               hover:bg-gray-50 transition-colors"
                   >
+                    <LogoutIcon className="w-4 h-4" />
                     Sign out
                   </button>
                 </>
@@ -184,18 +203,19 @@ export default function PublicNav({ siteName = 'My Site', logoUrl = '', primaryC
                 <>
                   <Link
                     href="/auth/signup"
-                    className="block w-full px-4 py-3 rounded-xl text-center text-sm
-                               font-semibold text-white"
+                    className="flex items-center justify-center gap-2 w-full px-4 py-3
+                               rounded-xl text-sm font-semibold text-white"
                     style={{ backgroundColor: primaryColor }}
                   >
                     Get Started — Free
                   </Link>
                   <Link
                     href="/auth/login"
-                    className="block w-full px-4 py-3 rounded-xl text-center text-sm
-                               font-medium text-gray-600 border border-gray-200
-                               hover:bg-gray-50 transition-colors"
+                    className="flex items-center justify-center gap-2 w-full px-4 py-3
+                               rounded-xl text-center text-sm font-medium text-gray-600
+                               border border-gray-200 hover:bg-gray-50 transition-colors"
                   >
+                    <UserIcon className="w-4 h-4" />
                     Sign in
                   </Link>
                 </>
