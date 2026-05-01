@@ -104,6 +104,47 @@
     { "fieldPath": "isRead", "order": "ASCENDING" },
     { "fieldPath": "createdAt", "order": "DESCENDING" }
   ]
+},
+{
+  "collectionGroup": "jobRequests",
+  "queryScope": "COLLECTION",
+  "fields": [
+    { "fieldPath": "customerId",  "order": "ASCENDING"  },
+    { "fieldPath": "createdAt",   "order": "DESCENDING" }
+  ]
+},
+{
+  "collectionGroup": "jobRequests",
+  "queryScope": "COLLECTION",
+  "fields": [
+    { "fieldPath": "categoryId", "order": "ASCENDING"  },
+    { "fieldPath": "status",     "order": "ASCENDING"  },
+    { "fieldPath": "createdAt",  "order": "DESCENDING" }
+  ]
+},
+{
+  "collectionGroup": "quotes",
+  "queryScope": "COLLECTION",
+  "fields": [
+    { "fieldPath": "jobRequestId", "order": "ASCENDING" },
+    { "fieldPath": "finalPrice",   "order": "ASCENDING" }
+  ]
+},
+{
+  "collectionGroup": "quotes",
+  "queryScope": "COLLECTION",
+  "fields": [
+    { "fieldPath": "workerId",  "order": "ASCENDING"  },
+    { "fieldPath": "createdAt", "order": "DESCENDING" }
+  ]
+},
+{
+  "collectionGroup": "quotes",
+  "queryScope": "COLLECTION",
+  "fields": [
+    { "fieldPath": "jobRequestId", "order": "ASCENDING" },
+    { "fieldPath": "workerId",     "order": "ASCENDING" }
+  ]
 }
   ],
   "fieldOverrides": []

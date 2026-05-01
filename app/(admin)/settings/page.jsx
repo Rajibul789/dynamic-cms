@@ -1,17 +1,19 @@
 'use client';
 
-import { PaymentIcon, WarningIcon } from '@/components/icons';
 import { useEffect, useState, useCallback } from 'react';
-import { useForm }                          from 'react-hook-form';
+import { useForm, Controller }              from 'react-hook-form';
 import { zodResolver }                      from '@hookform/resolvers/zod';
 import { useToast }                         from '@/components/shared/Toast';
 import { settingsSchema }                   from '@/lib/validators/schemas';
 import LoadingSpinner                       from '@/components/shared/LoadingSpinner';
-import { SettingsIcon, SpinnerIcon, CheckIcon, GlobeIcon } from '@/components/icons';
+import {
+  SettingsIcon, SpinnerIcon, CheckIcon, GlobeIcon,
+  PaymentIcon, WarningIcon, InfoIcon,
+}                                           from '@/components/icons';
 
 const MODE = process.env.NEXT_PUBLIC_BACKEND_MODE;
 
-// ─── Safe settings fetcher ───────────────────────────────────────────────────
+// ─── Firestore helpers ───────────────────────────────────────────────────────
 
 async function fetchSettings() {
   if (MODE === 'firebase') {
@@ -19,10 +21,9 @@ async function fetchSettings() {
     const { doc, getDoc } = await import('firebase/firestore');
     try {
       const snap = await getDoc(doc(db, 'settings', 'global'));
-      // Document may not exist on a fresh database — return defaults
       return snap.exists() ? snap.data() : null;
     } catch (err) {
-      console.error('[settings] fetch error:', err.message);
+      console.error('[settings] fetch:', err.message);
       return null;
     }
   }
@@ -33,7 +34,7 @@ async function fetchSettings() {
       const data = await res.json();
       return Array.isArray(data) ? data[0] : data;
     } catch (err) {
-      console.error('[settings] fetch error:', err.message);
+      console.error('[settings] server fetch:', err.message);
       return null;
     }
   }
@@ -42,16 +43,25 @@ async function fetchSettings() {
 
 async function saveSettings(data) {
   if (MODE === 'firebase') {
-    const { db }                    = await import('@/lib/firebase/config');
-    const { doc, setDoc, Timestamp } = await import('firebase/firestore');
+    const { db }                      = await import('@/lib/firebase/config');
+    const { doc, setDoc, Timestamp }  = await import('firebase/firestore');
     await setDoc(doc(db, 'settings', 'global'), {
-      siteName:     data.siteName     || 'My Site',
-      logoUrl:      data.logoUrl      || '',
-      primaryColor: data.primaryColor || '#3B82F6',
-      socialLinks:  data.socialLinks  || { facebook: '', twitter: '', instagram: '' },
-      contactEmail: data.contactEmail || '',
-      footerText:   data.footerText   || '',
-      updatedAt:    Timestamp.now(),
+      siteName:             data.siteName             ?? 'My Site',
+      logoUrl:              data.logoUrl              ?? '',
+      primaryColor:         data.primaryColor         ?? '#3B82F6',
+      socialLinks:          data.socialLinks          ?? {},
+      contactEmail:         data.contactEmail         ?? '',
+      footerText:           data.footerText           ?? '',
+      razorpayKeyId:        data.razorpayKeyId        ?? '',
+      razorpayKeySecret:    data.razorpayKeySecret    ?? '',
+      razorpayMerchantName: data.razorpayMerchantName ?? '',
+      razorpaySupportEmail: data.razorpaySupportEmail ?? '',
+      platformFeePercent:   data.platformFeePercent   ?? 10,
+      gstPercent:           data.gstPercent           ?? 18,
+      maintenanceMode:      data.maintenanceMode      ?? false,
+      maintenanceMessage:   data.maintenanceMessage   ?? '',
+      estimatedReturn:      data.estimatedReturn      ?? '',
+      updatedAt:            Timestamp.now(),
     });
     return;
   }
@@ -69,7 +79,7 @@ async function saveSettings(data) {
   }
 }
 
-// ─── Color picker helper ─────────────────────────────────────────────────────
+// ─── Color picker ─────────────────────────────────────────────────────────────
 
 const PRESET_COLORS = [
   '#3B82F6', '#2563EB', '#7C3AED', '#DB2777',
@@ -102,7 +112,7 @@ function ColorPicker({ value, onChange }) {
           onClick={() => setShowCustom(!showCustom)}
           className="w-8 h-8 rounded-lg border-2 border-admin-border bg-admin-bg
                      text-admin-muted text-xs font-bold hover:border-admin-muted
-                     transition-colors flex items-center justify-center"
+                     transition-colors"
         >
           +
         </button>
@@ -118,27 +128,21 @@ function ColorPicker({ value, onChange }) {
           <input
             type="text"
             value={safeValue}
-            onChange={(e) => {
-              const v = e.target.value;
-              if (/^#[0-9A-Fa-f]{0,6}$/.test(v)) onChange(v);
-            }}
+            onChange={(e) => { if (/^#[0-9A-Fa-f]{0,6}$/.test(e.target.value)) onChange(e.target.value); }}
             placeholder="#3B82F6"
             className="flex-1 px-3 py-2 rounded-lg bg-admin-bg border border-admin-border
-                       text-admin-text text-sm font-mono focus:outline-none
-                       focus:ring-2 focus:ring-brand-500"
+                       text-admin-text text-sm font-mono focus:outline-none focus:ring-2 focus:ring-brand-500"
             maxLength={7}
           />
-          <div
-            className="w-10 h-10 rounded-lg border border-admin-border shrink-0"
-            style={{ backgroundColor: safeValue }}
-          />
+          <div className="w-10 h-10 rounded-lg border border-admin-border shrink-0"
+               style={{ backgroundColor: safeValue }} />
         </div>
       )}
     </div>
   );
 }
 
-// ─── Main settings page ───────────────────────────────────────────────────────
+// ─── Settings page ────────────────────────────────────────────────────────────
 
 export default function SettingsPage() {
   const toast = useToast((s) => s.show);
@@ -147,56 +151,73 @@ export default function SettingsPage() {
   const [saving,  setSaving]  = useState(false);
   const [error,   setError]   = useState('');
 
+  const DEFAULTS = {
+    siteName:             'My Site',
+    logoUrl:              '',
+    primaryColor:         '#3B82F6',
+    socialLinks:          { facebook: '', twitter: '', instagram: '' },
+    contactEmail:         '',
+    footerText:           '',
+    razorpayKeyId:        '',
+    razorpayKeySecret:    '',
+    razorpayMerchantName: '',
+    razorpaySupportEmail: '',
+    platformFeePercent:   10,
+    gstPercent:           18,
+    maintenanceMode:      false,
+    maintenanceMessage:   'We are performing scheduled maintenance. Please check back soon.',
+    estimatedReturn:      '',
+  };
+
   const {
-    register,
-    handleSubmit,
-    setValue,
-    watch,
-    reset,
+    register, handleSubmit, setValue, watch, control, reset,
     formState: { errors, isDirty },
   } = useForm({
-    resolver: zodResolver(settingsSchema),
-    defaultValues: {
-      siteName:     'My Site',
-      logoUrl:      '',
-      primaryColor: '#3B82F6',
-      socialLinks:  { facebook: '', twitter: '', instagram: '' },
-      contactEmail: '',
-      footerText:   '',
-    },
+    resolver:      zodResolver(settingsSchema),
+    defaultValues: DEFAULTS,
   });
 
-  const primaryColor = watch('primaryColor');
-  const siteName     = watch('siteName');
+  const primaryColor      = watch('primaryColor');
+  const siteName          = watch('siteName');
+  const platformFeePercent = watch('platformFeePercent');
+  const gstPercent         = watch('gstPercent');
+  const maintenanceMode    = watch('maintenanceMode');
 
-  // Load settings on mount with full null safety
   const loadSettings = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
       const data = await fetchSettings();
       if (data) {
-        // Safely merge — never pass undefined to react-hook-form
         reset({
-          siteName:     data.siteName     || 'My Site',
-          logoUrl:      data.logoUrl      || '',
-          primaryColor: data.primaryColor || '#3B82F6',
+          siteName:             data.siteName             ?? DEFAULTS.siteName,
+          logoUrl:              data.logoUrl              ?? '',
+          primaryColor:         data.primaryColor         ?? DEFAULTS.primaryColor,
           socialLinks: {
-            facebook:  data.socialLinks?.facebook  || '',
-            twitter:   data.socialLinks?.twitter   || '',
-            instagram: data.socialLinks?.instagram || '',
+            facebook:  data.socialLinks?.facebook  ?? '',
+            twitter:   data.socialLinks?.twitter   ?? '',
+            instagram: data.socialLinks?.instagram ?? '',
           },
-          contactEmail: data.contactEmail || '',
-          footerText:   data.footerText   || '',
+          contactEmail:         data.contactEmail         ?? '',
+          footerText:           data.footerText           ?? '',
+          razorpayKeyId:        data.razorpayKeyId        ?? '',
+          razorpayKeySecret:    data.razorpayKeySecret    ?? '',
+          razorpayMerchantName: data.razorpayMerchantName ?? '',
+          razorpaySupportEmail: data.razorpaySupportEmail ?? '',
+          platformFeePercent:   data.platformFeePercent   ?? 10,
+          gstPercent:           data.gstPercent           ?? 18,
+          maintenanceMode:      data.maintenanceMode      ?? false,
+          maintenanceMessage:   data.maintenanceMessage   ?? DEFAULTS.maintenanceMessage,
+          estimatedReturn:      data.estimatedReturn      ?? '',
         });
       }
     } catch (err) {
-      setError('Failed to load settings. Please try refreshing the page.');
-      console.error('[SettingsPage] load error:', err.message);
+      setError('Failed to load settings. Please refresh.');
+      console.error('[SettingsPage]', err.message);
     } finally {
       setLoading(false);
     }
-  }, [reset]);
+  }, [reset]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     loadSettings();
@@ -207,7 +228,6 @@ export default function SettingsPage() {
     try {
       await saveSettings(data);
       toast('Settings saved successfully!', 'success');
-      // Reset dirty state without re-fetching
       reset(data);
     } catch (err) {
       toast(err.message ?? 'Failed to save settings.', 'error');
@@ -223,6 +243,12 @@ export default function SettingsPage() {
 
   const labelCls = 'block text-sm font-medium text-admin-muted mb-1.5';
 
+  // Pricing preview calculation
+  const previewBase = 1000;
+  const previewPf   = parseFloat((previewBase * (platformFeePercent ?? 10) / 100).toFixed(2));
+  const previewGst  = parseFloat(((previewBase + previewPf) * (gstPercent ?? 18) / 100).toFixed(2));
+  const previewTotal = previewBase + previewPf + previewGst;
+
   if (loading) {
     return (
       <div className="p-6 flex items-center justify-center min-h-[400px]">
@@ -237,11 +263,9 @@ export default function SettingsPage() {
         <div className="bg-red-500/10 border border-red-500/20 rounded-2xl p-8 text-center">
           <p className="text-red-400 font-semibold mb-2">Failed to Load Settings</p>
           <p className="text-red-400/70 text-sm mb-4">{error}</p>
-          <button
-            onClick={loadSettings}
-            className="px-4 py-2 bg-red-500/20 hover:bg-red-500/30 text-red-400
-                       rounded-xl text-sm font-medium transition-colors"
-          >
+          <button onClick={loadSettings}
+                  className="px-4 py-2 bg-red-500/20 hover:bg-red-500/30 text-red-400
+                             rounded-xl text-sm font-medium transition-colors">
             Try Again
           </button>
         </div>
@@ -260,20 +284,29 @@ export default function SettingsPage() {
             Site Settings
           </h1>
           <p className="text-admin-muted text-sm mt-0.5">
-            Configure your public site appearance and information
+            Configure site appearance, pricing, and system settings
           </p>
         </div>
-        {isDirty && (
-          <span className="px-3 py-1 rounded-full text-xs font-semibold
-                           bg-amber-500/15 text-amber-400 border border-amber-500/20">
-            Unsaved changes
-          </span>
-        )}
+        <div className="flex items-center gap-3">
+          {isDirty && (
+            <span className="px-3 py-1 rounded-full text-xs font-semibold
+                             bg-amber-500/15 text-amber-400 border border-amber-500/20">
+              Unsaved changes
+            </span>
+          )}
+          {maintenanceMode && (
+            <span className="px-3 py-1 rounded-full text-xs font-bold
+                             bg-red-500/20 text-red-400 border border-red-500/30
+                             animate-pulse">
+              MAINTENANCE ON
+            </span>
+          )}
+        </div>
       </div>
 
       <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-6">
 
-        {/* Branding */}
+        {/* ── 1. Branding ─────────────────────────────────────────────────── */}
         <div className="bg-admin-card border border-admin-border rounded-2xl p-6 space-y-5">
           <h2 className="font-semibold text-admin-text flex items-center gap-2">
             <GlobeIcon className="w-4 h-4 text-admin-muted" />
@@ -290,11 +323,8 @@ export default function SettingsPage() {
             </div>
             <div>
               <label className={labelCls}>Contact Email</label>
-              <input
-                {...register('contactEmail')}
-                type="email" placeholder="hello@yoursite.com"
-                className={inputCls}
-              />
+              <input {...register('contactEmail')} type="email"
+                     placeholder="hello@yoursite.com" className={inputCls} />
               {errors.contactEmail && (
                 <p className="mt-1 text-xs text-red-400">{errors.contactEmail.message}</p>
               )}
@@ -303,11 +333,8 @@ export default function SettingsPage() {
 
           <div>
             <label className={labelCls}>Logo URL</label>
-            <input
-              {...register('logoUrl')}
-              placeholder="https://res.cloudinary.com/..."
-              className={inputCls}
-            />
+            <input {...register('logoUrl')} placeholder="https://res.cloudinary.com/..."
+                   className={inputCls} />
             <p className="mt-1 text-xs text-admin-muted/60">
               Upload to Media Library and paste the URL here.
             </p>
@@ -316,15 +343,19 @@ export default function SettingsPage() {
             )}
           </div>
 
-          {/* Brand color */}
           <div>
             <label className={labelCls}>
               Brand Color
-              <span className="ml-2 font-mono text-brand-400 text-xs">{primaryColor || '#3B82F6'}</span>
+              <span className="ml-2 font-mono text-brand-400 text-xs">
+                {primaryColor || '#3B82F6'}
+              </span>
             </label>
-            <ColorPicker
-              value={primaryColor || '#3B82F6'}
-              onChange={(c) => setValue('primaryColor', c, { shouldDirty: true })}
+            <Controller
+              name="primaryColor"
+              control={control}
+              render={({ field }) => (
+                <ColorPicker value={field.value} onChange={field.onChange} />
+              )}
             />
             {errors.primaryColor && (
               <p className="mt-1 text-xs text-red-400">{errors.primaryColor.message}</p>
@@ -333,7 +364,8 @@ export default function SettingsPage() {
 
           {/* Live preview */}
           <div className="rounded-xl overflow-hidden border border-admin-border">
-            <div className="bg-admin-bg px-4 py-2 text-xs text-admin-muted font-medium border-b border-admin-border">
+            <div className="bg-admin-bg px-4 py-2 text-xs text-admin-muted font-medium
+                            border-b border-admin-border">
               Live Preview — Header
             </div>
             <div className="bg-white px-4 py-3 flex items-center gap-3">
@@ -357,28 +389,24 @@ export default function SettingsPage() {
           </div>
         </div>
 
-        {/* Social Links */}
+        {/* ── 2. Social Links ──────────────────────────────────────────────── */}
         <div className="bg-admin-card border border-admin-border rounded-2xl p-6 space-y-5">
           <h2 className="font-semibold text-admin-text">Social Links</h2>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             {[
-              { name: 'socialLinks.facebook',  label: 'Facebook',  placeholder: 'https://facebook.com/...' },
-              { name: 'socialLinks.twitter',   label: 'X/Twitter', placeholder: 'https://twitter.com/...' },
-              { name: 'socialLinks.instagram', label: 'Instagram', placeholder: 'https://instagram.com/...' },
-            ].map(({ name, label, placeholder }) => (
+              { name: 'socialLinks.facebook',  label: 'Facebook',  ph: 'https://facebook.com/...' },
+              { name: 'socialLinks.twitter',   label: 'X/Twitter', ph: 'https://twitter.com/...' },
+              { name: 'socialLinks.instagram', label: 'Instagram', ph: 'https://instagram.com/...' },
+            ].map(({ name, label, ph }) => (
               <div key={name}>
                 <label className={labelCls}>{label}</label>
-                <input
-                  {...register(name)}
-                  placeholder={placeholder}
-                  className={inputCls}
-                />
+                <input {...register(name)} placeholder={ph} className={inputCls} />
               </div>
             ))}
           </div>
         </div>
 
-        {/* Footer */}
+        {/* ── 3. Footer ────────────────────────────────────────────────────── */}
         <div className="bg-admin-card border border-admin-border rounded-2xl p-6 space-y-4">
           <h2 className="font-semibold text-admin-text">Footer</h2>
           <div>
@@ -394,99 +422,227 @@ export default function SettingsPage() {
           </div>
         </div>
 
-        {/* Razorpay Payment Settings */}
-<div className="bg-admin-card border border-admin-border rounded-2xl p-6 space-y-5">
-  <div className="flex items-start justify-between">
-    <div>
-      <h2 className="font-semibold text-admin-text flex items-center gap-2">
-        <PaymentIcon className="w-4 h-4 text-admin-muted" />
-        Payment Settings — Razorpay
-      </h2>
-      <p className="text-admin-muted text-xs mt-1">
-        Add your Razorpay credentials to enable online payments for bookings.
-      </p>
-    </div>
-    <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border shrink-0
-                      ${watch('razorpayKeyId')
-                        ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                        : 'bg-gray-500/10   text-gray-400   border-gray-500/20'}`}>
-      {watch('razorpayKeyId') ? 'Configured' : 'Not configured'}
-    </span>
-  </div>
+        {/* ── 4. Pricing ───────────────────────────────────────────────────── */}
+        <div className="bg-admin-card border border-admin-border rounded-2xl p-6 space-y-5">
+          <div>
+            <h2 className="font-semibold text-admin-text flex items-center gap-2">
+              <PaymentIcon className="w-4 h-4 text-admin-muted" />
+              Pricing Configuration
+            </h2>
+            <p className="text-admin-muted text-xs mt-1">
+              Applied to every worker quote to calculate the final customer price.
+            </p>
+          </div>
 
-  {/* Option A notice */}
-  <div className="bg-admin-bg border border-admin-border rounded-xl p-4">
-    <p className="text-admin-muted text-xs leading-relaxed">
-      <strong className="text-admin-text">Option A (Recommended):</strong> Add keys to{' '}
-      <code className="bg-admin-bg border border-admin-border px-1.5 py-0.5 rounded text-brand-400 text-xs">
-        .env.local
-      </code>{' '}
-      instead of storing here. Keys in environment variables are never written to the database.
-      <br />
-      <span className="text-admin-muted/60 mt-1 block">
-        RAZORPAY_KEY_ID=rzp_live_xxx &nbsp;&nbsp; RAZORPAY_KEY_SECRET=xxx &nbsp;&nbsp; NEXT_PUBLIC_PAYMENT_ENABLED=true
-      </span>
-    </p>
-  </div>
+          {/* Formula */}
+          <div className="bg-admin-bg border border-admin-border rounded-xl p-4 text-xs
+                          font-mono text-admin-muted space-y-1">
+            <p><span className="text-brand-400">PLATFORM_FEE</span> = BASE × PLATFORM_FEE%</p>
+            <p><span className="text-blue-400">GST</span> = (BASE + PLATFORM_FEE) × GST%</p>
+            <p><span className="text-emerald-400">FINAL</span> = BASE + PLATFORM_FEE + GST</p>
+          </div>
 
-  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-    <div>
-      <label className={labelCls}>Key ID</label>
-      <input
-        {...register('razorpayKeyId')}
-        placeholder="rzp_live_xxxxxxxxxx"
-        className={inputCls}
-      />
-      <p className="mt-1 text-xs text-admin-muted/60">
-        Starts with rzp_live_ (production) or rzp_test_ (testing).
-      </p>
-    </div>
-    <div>
-      <label className={labelCls}>
-        Key Secret
-        <span className="ml-1.5 text-amber-400 text-xs font-normal">— stored encrypted</span>
-      </label>
-      <input
-        {...register('razorpayKeySecret')}
-        type="password"
-        placeholder="••••••••••••••••••••"
-        className={inputCls}
-        autoComplete="new-password"
-      />
-      <p className="mt-1 text-xs text-admin-muted/60">
-        Never shown in plaintext after saving.
-      </p>
-    </div>
-    <div>
-      <label className={labelCls}>Merchant Name</label>
-      <input
-        {...register('razorpayMerchantName')}
-        placeholder="HYS Services"
-        className={inputCls}
-      />
-    </div>
-    <div>
-      <label className={labelCls}>Support Email</label>
-      <input
-        {...register('razorpaySupportEmail')}
-        type="email"
-        placeholder="payments@hysservices.com"
-        className={inputCls}
-      />
-    </div>
-  </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+            <div>
+              <label className={labelCls}>Platform Fee %</label>
+              <div className="relative">
+                <input
+                  {...register('platformFeePercent', { valueAsNumber: true })}
+                  type="number" min="0" max="50" step="0.5"
+                  className={inputCls}
+                />
+                <span className="absolute right-4 top-1/2 -translate-y-1/2 text-admin-muted text-sm">%</span>
+              </div>
+              {errors.platformFeePercent && (
+                <p className="mt-1 text-xs text-red-400">{errors.platformFeePercent.message}</p>
+              )}
+            </div>
+            <div>
+              <label className={labelCls}>GST %</label>
+              <div className="relative">
+                <input
+                  {...register('gstPercent', { valueAsNumber: true })}
+                  type="number" min="0" max="30" step="0.5"
+                  className={inputCls}
+                />
+                <span className="absolute right-4 top-1/2 -translate-y-1/2 text-admin-muted text-sm">%</span>
+              </div>
+              {errors.gstPercent && (
+                <p className="mt-1 text-xs text-red-400">{errors.gstPercent.message}</p>
+              )}
+            </div>
+          </div>
 
-  <div className="flex items-start gap-3 bg-amber-500/10 border border-amber-500/20 rounded-xl p-4">
-    <WarningIcon className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-    <p className="text-amber-300 text-xs leading-relaxed">
-      The Key Secret is sensitive. It is stored in Firestore and protected by your security rules.
-      Only superadmin accounts can read or write payment settings.
-      For maximum security, use Option A (.env.local) instead.
-    </p>
-  </div>
-</div>
+          {/* Pricing preview */}
+          <div className="bg-admin-bg border border-admin-border rounded-xl p-4">
+            <p className="text-xs font-bold text-admin-muted uppercase tracking-widest mb-3">
+              Preview — ₹1,000 worker quote
+            </p>
+            <div className="space-y-1.5">
+              {[
+                { label: 'Worker receives',              value: '₹1,000',                             cls: 'text-admin-text' },
+                { label: `Platform fee (${platformFeePercent ?? 10}%)`, value: `+₹${previewPf.toLocaleString('en-IN')}`, cls: 'text-admin-muted' },
+                { label: `GST (${gstPercent ?? 18}%)`,  value: `+₹${previewGst.toLocaleString('en-IN')}`, cls: 'text-admin-muted' },
+              ].map(({ label, value, cls }) => (
+                <div key={label} className="flex justify-between text-sm">
+                  <span className="text-admin-muted">{label}</span>
+                  <span className={cls}>{value}</span>
+                </div>
+              ))}
+              <div className="flex justify-between text-sm font-bold text-admin-text
+                              pt-2 border-t border-admin-border">
+                <span>Customer pays</span>
+                <span className="text-brand-400">₹{previewTotal.toLocaleString('en-IN')}</span>
+              </div>
+            </div>
+          </div>
+        </div>
 
-        {/* Save */}
+        {/* ── 5. Razorpay ──────────────────────────────────────────────────── */}
+        <div className="bg-admin-card border border-admin-border rounded-2xl p-6 space-y-5">
+          <div className="flex items-start justify-between">
+            <div>
+              <h2 className="font-semibold text-admin-text flex items-center gap-2">
+                <PaymentIcon className="w-4 h-4 text-admin-muted" />
+                Razorpay Payment
+              </h2>
+              <p className="text-admin-muted text-xs mt-1">
+                Option B — store credentials here. Option A is .env.local (recommended).
+              </p>
+            </div>
+            <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border shrink-0
+                              ${watch('razorpayKeyId')
+                                ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                                : 'bg-gray-500/10   text-gray-400   border-gray-500/20'}`}>
+              {watch('razorpayKeyId') ? 'Configured' : 'Not configured'}
+            </span>
+          </div>
+
+          <div className="bg-admin-bg border border-admin-border rounded-xl p-4">
+            <p className="text-admin-muted text-xs leading-relaxed">
+              <strong className="text-admin-text">Option A (Recommended):</strong>{' '}
+              Add to <code className="text-brand-400 bg-admin-bg border border-admin-border
+                                      px-1.5 py-0.5 rounded text-xs">.env.local</code>:{' '}
+              <span className="text-admin-muted/70">
+                RAZORPAY_KEY_ID=rzp_live_xxx &nbsp; RAZORPAY_KEY_SECRET=xxx &nbsp;
+                NEXT_PUBLIC_PAYMENT_ENABLED=true
+              </span>
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+            <div>
+              <label className={labelCls}>Key ID</label>
+              <input {...register('razorpayKeyId')} placeholder="rzp_live_xxxxxxxxxx"
+                     className={inputCls} />
+            </div>
+            <div>
+              <label className={labelCls}>
+                Key Secret
+                <span className="ml-1.5 text-amber-400 text-xs font-normal">sensitive</span>
+              </label>
+              <input {...register('razorpayKeySecret')} type="password"
+                     placeholder="••••••••••••••••••••" className={inputCls}
+                     autoComplete="new-password" />
+            </div>
+            <div>
+              <label className={labelCls}>Merchant Name</label>
+              <input {...register('razorpayMerchantName')} placeholder="HYS Services"
+                     className={inputCls} />
+            </div>
+            <div>
+              <label className={labelCls}>Support Email</label>
+              <input {...register('razorpaySupportEmail')} type="email"
+                     placeholder="payments@hysservices.com" className={inputCls} />
+            </div>
+          </div>
+
+          <div className="flex items-start gap-3 bg-amber-500/10 border border-amber-500/20
+                          rounded-xl p-4">
+            <WarningIcon className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <p className="text-amber-300 text-xs leading-relaxed">
+              For maximum security use Option A (.env.local). The Key Secret is sensitive —
+              only superadmin accounts can read it here.
+            </p>
+          </div>
+        </div>
+
+        {/* ── 6. Maintenance Mode ───────────────────────────────────────────── */}
+        <div className={`bg-admin-card rounded-2xl p-6 space-y-5 transition-colors border-2
+                         ${maintenanceMode
+                           ? 'border-amber-500/40 bg-amber-500/5'
+                           : 'border-admin-border'}`}>
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <h2 className="font-semibold text-admin-text flex items-center gap-2">
+                <WarningIcon className="w-4 h-4 text-amber-400" />
+                Maintenance Mode
+              </h2>
+              <p className="text-admin-muted text-xs mt-1">
+                When ON, all customer and worker routes are blocked. Only admin panel is accessible.
+              </p>
+            </div>
+            <div className="flex flex-col items-end gap-1 shrink-0">
+              <Controller
+                name="maintenanceMode"
+                control={control}
+                render={({ field }) => (
+                  <div
+                    role="switch"
+                    aria-checked={field.value}
+                    onClick={() => field.onChange(!field.value)}
+                    className={`relative w-14 h-7 rounded-full cursor-pointer transition-colors
+                                ${field.value ? 'bg-amber-500' : 'bg-admin-border'}`}
+                  >
+                    <span
+                      className={`absolute top-1 w-5 h-5 bg-white rounded-full shadow
+                                  transition-transform ${field.value ? 'translate-x-8' : 'translate-x-1'}`}
+                    />
+                  </div>
+                )}
+              />
+              <span className={`text-xs font-semibold
+                                ${maintenanceMode ? 'text-amber-400' : 'text-admin-muted'}`}>
+                {maintenanceMode ? 'ON' : 'Off'}
+              </span>
+            </div>
+          </div>
+
+          {maintenanceMode && (
+            <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl p-4
+                            flex items-start gap-3 animate-fade-in">
+              <WarningIcon className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <p className="text-amber-300 text-sm leading-relaxed">
+                <strong>Warning:</strong> Enabling this immediately redirects all customers and
+                workers to the maintenance page within 30 seconds. API calls return 503.
+                Save before leaving this page.
+              </p>
+            </div>
+          )}
+
+          <div>
+            <label className={labelCls}>Maintenance Message</label>
+            <textarea
+              {...register('maintenanceMessage')}
+              placeholder="We are performing scheduled maintenance. Please check back soon."
+              className={`${inputCls} resize-none`}
+              rows={2}
+            />
+          </div>
+
+          <div>
+            <label className={labelCls}>
+              Estimated Return Time
+              <span className="ml-2 text-admin-muted/50 font-normal">(optional)</span>
+            </label>
+            <input {...register('estimatedReturn')} type="datetime-local" className={inputCls} />
+            <p className="mt-1 text-xs text-admin-muted/60">
+              If set, a countdown timer will appear on the maintenance page.
+            </p>
+          </div>
+        </div>
+
+        {/* ── Save ─────────────────────────────────────────────────────────── */}
         <div className="flex items-center justify-end gap-3 pt-2">
           <button
             type="button"

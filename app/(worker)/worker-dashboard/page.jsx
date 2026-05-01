@@ -1,5 +1,6 @@
 'use client';
 
+import { ServicesIcon, ArrowRightIcon } from '@/components/icons';
 import {
   BookingIcon, BellIcon, CheckIcon, PaymentIcon,
 } from '@/components/icons';
@@ -222,6 +223,27 @@ export default function WorkerDashboardPage() {
     </div>
   ))}
 </div>
+
+{/* Job Board card */}
+<Link
+  href="/job-board"
+  className="group block bg-white rounded-2xl border border-gray-100 shadow-sm p-6
+             hover:shadow-md hover:border-blue-200 transition-all duration-200"
+>
+  <div className="flex items-center gap-4">
+    <div className="w-14 h-14 bg-blue-100 rounded-2xl flex items-center justify-center shrink-0">
+      <ServicesIcon className="w-7 h-7 text-blue-600" />
+    </div>
+    <div className="flex-1">
+      <h3 className="font-bold text-gray-900 text-lg mb-0.5">Job Board</h3>
+      <p className="text-gray-500 text-sm">
+        Browse open requests in your category and send quotes.
+      </p>
+    </div>
+    <ArrowRightIcon className="w-5 h-5 text-gray-300 group-hover:text-blue-500
+                                group-hover:translate-x-0.5 transition-all shrink-0" />
+  </div>
+</Link>
 
 {/* Auto-verification progress */}
 {profile && !profile.isVerified && (

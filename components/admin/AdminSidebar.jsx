@@ -6,18 +6,20 @@ import { usePathname }         from 'next/navigation';
 import { useAuthStore }        from '@/store/authStore';
 import {
   DashboardIcon, PageIcon, CategoryIcon, UserIcon,
-  WorkerIcon, BookingIcon, MediaIcon, SettingsIcon, TrashIcon,
+  WorkerIcon, BookingIcon, MediaIcon, SettingsIcon,
+  TrashIcon, ServicesIcon,
 } from '@/components/icons';
 
 const NAV = [
-  { href: '/dashboard',     label: 'Dashboard',  Icon: DashboardIcon, exact: true },
-  { href: '/pages',         label: 'Pages',       Icon: PageIcon,      exact: true },
-  { href: '/categories',    label: 'Categories',  Icon: CategoryIcon,  exact: true },
-  { href: '/users',         label: 'Users',       Icon: UserIcon,      exact: true },
-  { href: '/workers-admin', label: 'Workers',     Icon: WorkerIcon,    exact: true },
-  { href: '/bookings',      label: 'Bookings',    Icon: BookingIcon,   exact: true },
-  { href: '/media',         label: 'Media',       Icon: MediaIcon,     exact: true },
-  { href: '/settings',      label: 'Settings',    Icon: SettingsIcon,  exact: true },
+  { href: '/dashboard',          label: 'Dashboard',     Icon: DashboardIcon, exact: true },
+  { href: '/pages',              label: 'Pages',          Icon: PageIcon,      exact: true },
+  { href: '/categories',         label: 'Categories',     Icon: CategoryIcon,  exact: true },
+  { href: '/users',              label: 'Users',          Icon: UserIcon,      exact: true },
+  { href: '/workers-admin',      label: 'Workers',        Icon: WorkerIcon,    exact: true },
+  { href: '/bookings',           label: 'Bookings',       Icon: BookingIcon,   exact: true },
+  { href: '/admin-job-requests', label: 'Job Requests',   Icon: ServicesIcon,  exact: true },
+  { href: '/media',              label: 'Media',          Icon: MediaIcon,     exact: true },
+  { href: '/settings',           label: 'Settings',       Icon: SettingsIcon,  exact: true },
 ];
 
 const NAV_SECONDARY = [

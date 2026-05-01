@@ -1,4 +1,5 @@
 'use client';
+import { BookingIcon, ServicesIcon, ArrowRightIcon } from '@/components/icons';
 import { useEffect }          from 'react';
 import Link                   from 'next/link';
 import { usePublicAuthStore } from '@/store/publicAuthStore';
@@ -70,6 +71,48 @@ export default function CustomerDashboardPage() {
           </div>
         ))}
       </div>
+
+      {/* Quick Actions */}
+<div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+
+  {/* Job Requests card */}
+  <Link
+    href="/job-requests"
+    className="group bg-white rounded-2xl border border-gray-100 shadow-sm p-6
+               hover:shadow-md hover:border-blue-200 transition-all duration-200"
+  >
+    <div className="flex items-center justify-between mb-3">
+      <div className="w-12 h-12 bg-blue-100 rounded-2xl flex items-center justify-center">
+        <BookingIcon className="w-6 h-6 text-blue-600" />
+      </div>
+      <ArrowRightIcon className="w-5 h-5 text-gray-300 group-hover:text-blue-500
+                                  group-hover:translate-x-0.5 transition-all" />
+    </div>
+    <h3 className="font-bold text-gray-900 mb-1">My Job Requests</h3>
+    <p className="text-gray-500 text-sm leading-relaxed">
+      Post a request, compare worker quotes, and book at the best price.
+    </p>
+  </Link>
+
+  {/* Book a Service card */}
+  <Link
+    href="/services"
+    className="group bg-white rounded-2xl border border-gray-100 shadow-sm p-6
+               hover:shadow-md hover:border-blue-200 transition-all duration-200"
+  >
+    <div className="flex items-center justify-between mb-3">
+      <div className="w-12 h-12 bg-emerald-100 rounded-2xl flex items-center justify-center">
+        <ServicesIcon className="w-6 h-6 text-emerald-600" />
+      </div>
+      <ArrowRightIcon className="w-5 h-5 text-gray-300 group-hover:text-emerald-500
+                                  group-hover:translate-x-0.5 transition-all" />
+    </div>
+    <h3 className="font-bold text-gray-900 mb-1">Browse Workers</h3>
+    <p className="text-gray-500 text-sm leading-relaxed">
+      Find available professionals near you and book directly.
+    </p>
+  </Link>
+</div>
 
       {/* Workers near you */}
       <div>
