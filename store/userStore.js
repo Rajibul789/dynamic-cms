@@ -118,19 +118,31 @@ export const useUserStore = create((set, get) => ({
     }
   },
 
-  async verifyWorker(workerId) {
-    const { db } = await import('@/lib/firebase/config');
-    const { doc, updateDoc, Timestamp } = await import('firebase/firestore');
-    await updateDoc(doc(db, 'workers', workerId), {
-      isVerified: true,
-      updatedAt:  Timestamp.now(),
-    });
-    set((s) => ({
-      allWorkers: s.allWorkers.map((w) =>
-        w.id === workerId ? { ...w, isVerified: true } : w,
-      ),
-    }));
-  },
+  /**
+ * Manually verifies a worker — admin only.
+ * Verification = trust badge only.
+ * Does NOT affect login, availability, or booking access.
+ * Auto-verification also happens after 999 completed orders (in bookingStore).
+ */
+async verifyWorker(workerId) {
+  const { db }                  = await import('@/lib/firebase/config');
+  const { doc, updateDoc, Timestamp } = await import('firebase/firestore');
+
+  await updateDoc(doc(db, 'workers', workerId), {
+    isVerified: true,
+    updatedAt:  Timestamp.now(),
+  });
+
+  set((s) => ({
+    allWorkers: s.allWorkers.map((w) =>
+      w.id === workerId ? { ...w, isVerified: true } : w,
+    ),
+  }));
+
+  // Notify the worker
+  const { createNotification } = await import('@/lib/notifications');
+  await createNotification(workerId, 'worker_verified', {}, workerId);
+},
 
   async setWorkerAvailability(workerId, isAvailable) {
     const { db } = await import('@/lib/firebase/config');

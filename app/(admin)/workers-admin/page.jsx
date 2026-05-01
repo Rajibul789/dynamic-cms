@@ -4,6 +4,7 @@ import { useEffect, useState }  from 'react';
 import { useUserStore }         from '@/store/userStore';
 import { useToast }             from '@/components/shared/Toast';
 import LoadingSpinner           from '@/components/shared/LoadingSpinner';
+import { VerifiedIcon }         from '@/components/icons';
 
 function Stars({ rating }) {
   return (
@@ -37,8 +38,8 @@ export default function WorkersAdminPage() {
   } = useUserStore();
   const toast = useToast((s) => s.show);
 
-  const [search,        setSearch]        = useState('');
-  const [availFilter,   setAvailFilter]   = useState('all');
+  const [search,         setSearch]         = useState('');
+  const [availFilter,    setAvailFilter]    = useState('all');
   const [verifiedFilter, setVerifiedFilter] = useState('all');
 
   useEffect(() => {
@@ -227,6 +228,17 @@ export default function WorkersAdminPage() {
                     </span>
                   </div>
                 )}
+                {typeof worker.ordersCompleted === 'number' && (
+                  <div className="flex items-center gap-2">
+                    <span className="text-admin-muted">Orders:</span>
+                    <span className="text-admin-text font-medium">
+                      {worker.ordersCompleted}
+                      {worker.ordersCompleted >= 999
+                        ? ' — Auto-verified'
+                        : ` / 999 to auto-verify`}
+                    </span>
+                  </div>
+                )}
                 <div className="flex items-center gap-2">
                   <span className="text-admin-muted">Location:</span>
                   <span className={worker.location?.lat ? 'text-emerald-400' : 'text-red-400/70'}>
@@ -265,9 +277,19 @@ export default function WorkersAdminPage() {
                     className="flex-1 py-2 text-xs font-semibold rounded-xl
                                bg-brand-600/15 border border-brand-500/30 text-brand-400
                                hover:bg-brand-600/25 transition-colors"
+                    title="Grant verified badge — does not affect login access"
                   >
-                    ✓ Verify Worker
+                    <VerifiedIcon className="w-3.5 h-3.5 inline mr-1" />
+                    Grant Verified Badge
                   </button>
+                )}
+                {worker.isVerified && (
+                  <div className="flex-1 py-2 text-xs font-semibold rounded-xl
+                                  bg-emerald-500/10 border border-emerald-500/20 text-emerald-400
+                                  text-center">
+                    <VerifiedIcon className="w-3.5 h-3.5 inline mr-1" />
+                    Verified
+                  </div>
                 )}
                 <button
                   onClick={() => handleToggleAvailability(worker)}

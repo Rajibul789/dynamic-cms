@@ -7,7 +7,10 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Link                           from 'next/link';
 import { usePublicAuthStore }         from '@/store/publicAuthStore';
 import { loginSchema }                from '@/lib/validators/schemas';
-import { UserIcon, LockIcon, SpinnerIcon, ArrowRightIcon } from '@/components/icons';
+import {
+  UserIcon, LockIcon, SpinnerIcon,
+  ArrowRightIcon, WrenchIcon, KeyIcon,
+}                                     from '@/components/icons';
 
 const MAX_ATTEMPTS = 5;
 const LOCKOUT_MS   = 15 * 60 * 1000;
@@ -68,12 +71,17 @@ export default function LoginForm() {
     setSubmitting(true);
     setServerError('');
 
+    // PART 5: Debug log — remove after confirming fix
+    console.debug('[CustomerLogin] Attempting login for:', email);
+
     try {
       const user = await login(email, password);
 
-      // Customer login — if admin accidentally logs in here, redirect appropriately
-      const ROLE_REDIRECTS = {
-        customer:   '/customer-dashboard',
+      // PART 5: Debug log — remove after confirming fix
+      console.debug('[CustomerLogin] Resolved role:', user?.role);
+
+      const REDIRECTS = {
+        customer:   redirectTo ?? '/customer-dashboard',
         worker:     '/worker-dashboard',
         admin:      '/dashboard',
         superadmin: '/dashboard',
@@ -82,10 +90,14 @@ export default function LoginForm() {
 
       clearBF();
       clearRecentReset();
-      router.replace(redirectTo ?? ROLE_REDIRECTS[user.role] ?? '/customer-dashboard');
+      router.replace(REDIRECTS[user?.role] ?? '/customer-dashboard');
+
     } catch (err) {
+      console.error('[CustomerLogin] Error:', err.message);
+
       const bf = readBF();
       bf.count = (bf.count ?? 0) + 1;
+
       if (bf.count >= MAX_ATTEMPTS) {
         bf.lockedUntil = Date.now() + LOCKOUT_MS;
         bf.count       = 0;
@@ -95,7 +107,7 @@ export default function LoginForm() {
       } else {
         writeBF(bf);
         const left = MAX_ATTEMPTS - bf.count;
-        setServerError(`Incorrect email or password. ${left} attempt(s) remaining.`);
+        setServerError(`${err.message} ${left} attempt(s) remaining.`);
         if (wasRecentReset()) setShowResetHint(true);
       }
     } finally {
@@ -118,14 +130,12 @@ export default function LoginForm() {
           <UserIcon className="w-8 h-8 text-white" />
         </div>
         <h1 className="text-3xl font-bold text-gray-900 tracking-tight">Welcome Back</h1>
-        <p className="text-gray-500 mt-2 text-sm">
-          Sign in to your customer account
-        </p>
+        <p className="text-gray-500 mt-2 text-sm">Sign in to your customer account</p>
       </div>
 
       <div className="bg-white border border-gray-100 rounded-2xl p-8 shadow-xl">
 
-        {/* Reset hint */}
+        {/* Post-reset hint */}
         {showResetHint && (
           <div className="mb-5 rounded-xl bg-blue-50 border border-blue-200 p-4 animate-fade-in">
             <div className="flex items-start gap-3">
@@ -135,18 +145,19 @@ export default function LoginForm() {
                   Recently reset your password?
                 </p>
                 <p className="text-blue-700 text-xs leading-relaxed">
-                  If you just reset your password, please wait a few seconds before
-                  logging in. If login fails, wait 5–10 seconds and try once more.
+                  Please wait a few seconds before logging in again. If it still fails,
+                  wait 5–10 seconds and try once more.
                 </p>
               </div>
               <button onClick={() => setShowResetHint(false)}
-                      className="text-blue-400 hover:text-blue-600 transition-colors text-lg -mt-0.5">
+                      className="text-blue-400 hover:text-blue-600 text-lg -mt-0.5">
                 ×
               </button>
             </div>
           </div>
         )}
 
+        {/* Lockout */}
         {isLocked && (
           <div className="mb-6 rounded-xl bg-red-50 border border-red-200 p-4">
             <p className="font-semibold text-red-700 mb-1">Account Temporarily Locked</p>
@@ -157,8 +168,10 @@ export default function LoginForm() {
           </div>
         )}
 
+        {/* Error */}
         {serverError && !isLocked && (
-          <div className="mb-5 rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-red-700 text-sm">
+          <div className="mb-5 rounded-xl bg-red-50 border border-red-200 px-4 py-3
+                          text-red-700 text-sm">
             {serverError}
             {showResetHint && (
               <p className="text-red-500 text-xs mt-1.5">
@@ -187,9 +200,14 @@ export default function LoginForm() {
               <label htmlFor="password" className="text-sm font-medium text-gray-700">
                 Password
               </label>
-              <Link href="/auth/forgot-password"
-                    className="text-xs text-blue-600 hover:text-blue-800 font-medium transition-colors">
-                Forgot password?
+              <Link
+                href="/auth/forgot-password"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg
+                           bg-blue-50 border border-blue-200 text-blue-600
+                           hover:bg-blue-100 text-xs font-semibold transition-all"
+              >
+                <KeyIcon className="w-3 h-3" />
+                Forgot Password?
               </Link>
             </div>
             <input
@@ -222,27 +240,34 @@ export default function LoginForm() {
           </button>
         </form>
 
-        <div className="mt-6 pt-4 border-t border-gray-100 text-center text-sm text-gray-500">
-          <p>
+        {/*
+          PART 2: Removed admin login link from this page.
+          Admin login is ONLY at /admin/login.
+          Only worker login reference is kept here.
+        */}
+        <div className="mt-6 pt-4 border-t border-gray-100 space-y-3">
+          <p className="text-center text-sm text-gray-500">
             Don't have an account?{' '}
             <Link href="/auth/signup"
                   className="text-blue-600 hover:text-blue-800 font-semibold transition-colors">
               Create one free
             </Link>
           </p>
-          <p className="mt-2 text-xs text-gray-400">
-            Worker?{' '}
-            <Link href="/worker/login"
-                  className="text-blue-500 hover:text-blue-700 transition-colors">
-              Worker login
-            </Link>
-            {' · '}
-            Admin?{' '}
-            <Link href="/admin/login"
-                  className="text-blue-500 hover:text-blue-700 transition-colors">
-              Admin login
-            </Link>
-          </p>
+          <Link
+            href="/worker/login"
+            className="flex items-center justify-between w-full px-4 py-3 rounded-xl
+                       bg-gray-50 border border-gray-200 hover:bg-gray-100 hover:border-gray-300
+                       transition-all duration-150 group"
+          >
+            <div className="flex items-center gap-2.5">
+              <WrenchIcon className="w-4 h-4 text-gray-400 group-hover:text-gray-600 transition-colors" />
+              <span className="text-gray-500 group-hover:text-gray-700 text-sm font-medium
+                               transition-colors">
+                Signing in as a Worker?
+              </span>
+            </div>
+            <ArrowRightIcon className="w-4 h-4 text-gray-300 group-hover:text-gray-500 transition-colors" />
+          </Link>
         </div>
       </div>
     </div>

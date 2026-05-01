@@ -225,24 +225,67 @@ export const useBookingStore = create((set, get) => ({
     );
   },
 
-  // ── Complete (worker) ────────────────────────────────────────────────────
+  // ── Complete (worker) — with auto-verification ────────────────────────────
 
-  async completeBooking(bookingId, booking) {
-    const { db }                  = await import('@/lib/firebase/config');
-    const { doc, updateDoc, Timestamp } = await import('firebase/firestore');
+/**
+ * Marks a booking as completed, increments the worker's ordersCompleted
+ * counter, and automatically sets isVerified = true if the counter
+ * reaches 999.
+ *
+ * Uses a Firestore transaction so the counter increment and the
+ * isVerified update happen atomically — no race condition when
+ * multiple bookings complete simultaneously.
+ */
+async completeBooking(bookingId, booking) {
+  const { db }                             = await import('@/lib/firebase/config');
+  const { doc, updateDoc, runTransaction, Timestamp } = await import('firebase/firestore');
 
-    await updateDoc(doc(db, 'bookings', bookingId), {
-      status:    'completed',
-      updatedAt: Timestamp.now(),
-    });
+  // Mark the booking as completed
+  await updateDoc(doc(db, 'bookings', bookingId), {
+    status:    'completed',
+    updatedAt: Timestamp.now(),
+  });
 
-    await createNotification(
-      booking.customerId,
-      'booking_completed',
-      { workerName: booking.workerName },
-      bookingId,
-    );
-  },
+  // Atomically increment ordersCompleted and auto-verify if threshold met
+  const workerRef = doc(db, 'workers', booking.workerId);
+
+  await runTransaction(db, async (transaction) => {
+    const workerSnap = await transaction.get(workerRef);
+    if (!workerSnap.exists()) return;
+
+    const data            = workerSnap.data();
+    const currentCount    = data.ordersCompleted ?? 0;
+    const newCount        = currentCount + 1;
+
+    // AUTO-VERIFICATION: 999 completed orders triggers verified badge
+    // Admin can also verify manually at any time before this threshold
+    const AUTO_VERIFY_AT  = 999;
+    const shouldAutoVerify = newCount >= AUTO_VERIFY_AT && !data.isVerified;
+
+    const update = {
+      ordersCompleted: newCount,
+      updatedAt:       Timestamp.now(),
+    };
+
+    if (shouldAutoVerify) {
+      update.isVerified = true;
+      console.info(
+        `[auto-verify] Worker ${booking.workerId} auto-verified after ${newCount} completed orders.`
+      );
+    }
+
+    transaction.update(workerRef, update);
+  });
+
+  // Notify the customer (non-blocking)
+  const { createNotification } = await import('@/lib/notifications');
+  await createNotification(
+    booking.customerId,
+    'booking_completed',
+    { workerName: booking.workerName },
+    bookingId,
+  );
+},
 
   // ── Cancel (customer) ────────────────────────────────────────────────────
 

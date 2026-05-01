@@ -1,5 +1,8 @@
 'use client';
 
+import {
+  BookingIcon, BellIcon, CheckIcon, PaymentIcon,
+} from '@/components/icons';
 import { useEffect, useState }   from 'react';
 import Link                      from 'next/link';
 import { usePublicAuthStore }    from '@/store/publicAuthStore';
@@ -188,21 +191,66 @@ export default function WorkerDashboardPage() {
       )}
 
       {/* Stats */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        {[
-          { label: 'Total Bookings', value: workerBookings.length, icon: '📋' },
-          { label: 'New Requests',   value: pendingCount,           icon: '🔔' },
-          { label: 'Completed',      value: completedCount,         icon: '✅' },
-          { label: 'Paid Earnings',  value: formatPrice(totalEarnings), icon: '💰' },
-        ].map(({ label, value, icon }) => (
-          <div key={label}
-               className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 text-center">
-            <p className="text-3xl mb-2">{icon}</p>
-            <p className="text-2xl font-bold text-gray-900">{value}</p>
-            <p className="text-xs text-gray-400 font-medium mt-0.5">{label}</p>
-          </div>
-        ))}
+<div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+  {[
+    {
+      label: 'Total Bookings',
+      value: workerBookings.length,
+      icon:  <BookingIcon className="w-6 h-6" />,
+    },
+    {
+      label: 'New Requests',
+      value: pendingCount,
+      icon:  <BellIcon className="w-6 h-6" />,
+    },
+    {
+      label: 'Completed',
+      value: completedCount,
+      icon:  <CheckIcon className="w-6 h-6" />,
+    },
+    {
+      label: 'Paid Earnings',
+      value: formatPrice(totalEarnings),
+      icon:  <PaymentIcon className="w-6 h-6" />,
+    },
+  ].map(({ label, value, icon }) => (
+    <div key={label}
+         className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 text-center">
+      <div className="flex justify-center mb-2 text-gray-400">{icon}</div>
+      <p className="text-2xl font-bold text-gray-900">{value}</p>
+      <p className="text-xs text-gray-400 font-medium mt-0.5">{label}</p>
+    </div>
+  ))}
+</div>
+
+{/* Auto-verification progress */}
+{profile && !profile.isVerified && (
+  <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+    <div className="flex items-center justify-between mb-2">
+      <div>
+        <p className="font-semibold text-gray-900 text-sm">Verification Progress</p>
+        <p className="text-gray-400 text-xs mt-0.5">
+          Auto-verified after 999 completed orders
+        </p>
       </div>
+      <span className="text-sm font-bold text-gray-700">
+        {profile.ordersCompleted ?? 0} / 999
+      </span>
+    </div>
+    <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
+      <div
+        className="h-full bg-blue-500 rounded-full transition-all duration-500"
+        style={{
+          width: `${Math.min(100, ((profile.ordersCompleted ?? 0) / 999) * 100)}%`,
+        }}
+      />
+    </div>
+    <p className="text-gray-400 text-xs mt-2">
+      {999 - (profile.ordersCompleted ?? 0)} orders remaining to auto-verification.
+      Admin can also verify your account at any time.
+    </p>
+  </div>
+)}
 
       {/* Booking requests */}
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">

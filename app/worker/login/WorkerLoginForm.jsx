@@ -7,7 +7,10 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Link                           from 'next/link';
 import { usePublicAuthStore }         from '@/store/publicAuthStore';
 import { loginSchema }                from '@/lib/validators/schemas';
-import { WorkerIcon, LockIcon, SpinnerIcon, WrenchIcon } from '@/components/icons';
+import {
+  WorkerIcon, LockIcon, SpinnerIcon, WrenchIcon,
+  ArrowRightIcon, UserIcon, KeyIcon,
+}                                     from '@/components/icons';
 
 const MAX_ATTEMPTS = 5;
 const LOCKOUT_MS   = 15 * 60 * 1000;
@@ -21,7 +24,6 @@ function toMMSS(s) { return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, 
 export default function WorkerLoginForm() {
   const router       = useRouter();
   const searchParams = useSearchParams();
-  const redirectTo   = searchParams.get('redirect') ?? '/worker-dashboard';
 
   const { login } = usePublicAuthStore();
 
@@ -62,30 +64,51 @@ export default function WorkerLoginForm() {
     setSubmitting(true);
     setServerError('');
 
+    // PART 5: Debug log — remove after confirming fix
+    console.debug('[WorkerLogin] Attempting login for:', email);
+
     try {
       const user = await login(email, password);
 
-      // Worker login — rejects non-worker roles
-      if (user.role !== 'worker') {
+      // PART 5: Debug log — remove after confirming fix
+      console.debug('[WorkerLogin] Login resolved. uid:', user?.uid, 'role:', user?.role);
+
+      /**
+       * BUG FIX: Previously this check used strict 'worker' comparison which
+       * failed if role was stored as 'Worker' (capital W).
+       * publicAuthStore.normalizeRole() now lowercases all roles before returning,
+       * so this comparison is always correct.
+       *
+       * IMPORTANT: isVerified and isAvailable are NOT checked here.
+       * Workers can log in regardless of verification or availability status.
+       */
+      if (user?.role !== 'worker') {
         const { logout } = usePublicAuthStore.getState();
         await logout();
 
-        const helpText = user.role === 'customer'
-          ? 'Please use the Customer login page instead.'
-          : ['admin', 'superadmin', 'editor'].includes(user.role)
-          ? 'Admin accounts should use the Admin login page.'
-          : 'This account does not have worker access.';
+        let msg = 'This email is not registered as a worker account.';
+        if (user?.role === 'customer') {
+          msg = 'This is a customer account. Please use the Customer login page.';
+        } else if (['admin', 'superadmin', 'editor'].includes(user?.role)) {
+          msg = 'Admin accounts must use the Admin login page at /admin/login.';
+        }
 
-        setServerError(`This is not a worker account. ${helpText}`);
+        setServerError(msg);
         setSubmitting(false);
         return;
       }
 
       clearBF();
+      console.debug('[WorkerLogin] Success — redirecting to /worker-dashboard');
       router.replace('/worker-dashboard');
+
     } catch (err) {
+      // PART 5: Debug log — remove after confirming fix
+      console.error('[WorkerLogin] Login error:', err.message);
+
       const bf = readBF();
       bf.count = (bf.count ?? 0) + 1;
+
       if (bf.count >= MAX_ATTEMPTS) {
         bf.lockedUntil = Date.now() + LOCKOUT_MS;
         bf.count       = 0;
@@ -95,7 +118,7 @@ export default function WorkerLoginForm() {
       } else {
         writeBF(bf);
         const left = MAX_ATTEMPTS - bf.count;
-        setServerError(`Invalid credentials. ${left} attempt(s) remaining.`);
+        setServerError(`${err.message} ${left} attempt(s) remaining.`);
       }
     } finally {
       setSubmitting(false);
@@ -103,33 +126,34 @@ export default function WorkerLoginForm() {
   }
 
   const inputCls =
-    'w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 text-white text-sm ' +
-    'placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-white/40 ' +
-    'focus:border-transparent disabled:opacity-40 transition-colors';
+    'w-full px-4 py-3 rounded-xl bg-white/5 border border-white/15 text-white text-sm ' +
+    'placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-blue-400/60 ' +
+    'focus:border-blue-400/40 disabled:opacity-40 transition-all duration-150';
 
   return (
     <div className="w-full max-w-md">
 
       {/* Header */}
       <div className="text-center mb-8">
-        <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl mb-4
-                        shadow-lg border border-white/20"
-             style={{ background: 'linear-gradient(135deg, #1e40af, #1d4ed8)' }}>
+        <div
+          className="inline-flex items-center justify-center w-16 h-16 rounded-2xl mb-4
+                     shadow-lg border border-white/20"
+          style={{ background: 'linear-gradient(135deg, #1e40af, #1d4ed8)' }}
+        >
           <WrenchIcon className="w-8 h-8 text-white" />
         </div>
         <h1 className="text-3xl font-bold text-white tracking-tight">Worker Portal</h1>
-        <p className="text-white/50 mt-2 text-sm">
-          HYS Services — Professional Login
-        </p>
+        <p className="text-white/50 mt-2 text-sm">HYS Services — Professional Login</p>
         <div className="inline-flex items-center gap-1.5 mt-3 px-3 py-1.5 rounded-full
-                        bg-white/10 border border-white/20">
-          <div className="w-2 h-2 rounded-full bg-green-400" />
-          <span className="text-white/70 text-xs font-medium">Worker Access</span>
+                        bg-green-500/15 border border-green-400/25">
+          <span className="w-2 h-2 rounded-full bg-green-400 animate-pulse" />
+          <span className="text-green-400 text-xs font-medium">Worker Access</span>
         </div>
       </div>
 
       <div className="bg-white/5 border border-white/10 rounded-2xl p-8 shadow-2xl backdrop-blur-sm">
 
+        {/* Lockout */}
         {isLocked && (
           <div className="mb-6 rounded-xl bg-red-500/15 border border-red-500/25 p-4">
             <p className="font-semibold text-red-300 mb-1">Account Temporarily Locked</p>
@@ -140,21 +164,24 @@ export default function WorkerLoginForm() {
           </div>
         )}
 
+        {/* Error */}
         {serverError && !isLocked && (
-          <div className="mb-5 rounded-xl bg-red-500/15 border border-red-500/25
-                          px-4 py-3 text-red-300 text-sm">
+          <div className="mb-5 rounded-xl bg-red-500/15 border border-red-400/25
+                          px-4 py-3 text-red-300 text-sm leading-relaxed">
             {serverError}
           </div>
         )}
 
         <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-5">
+
           <div>
             <label htmlFor="email" className="block text-sm font-medium text-white/70 mb-1.5">
               Registered Email
             </label>
             <input
               id="email" type="email" autoComplete="email"
-              disabled={isLocked || submitting} placeholder="worker@example.com"
+              disabled={isLocked || submitting}
+              placeholder="worker@example.com"
               {...register('email')}
               className={inputCls}
             />
@@ -168,14 +195,25 @@ export default function WorkerLoginForm() {
               <label htmlFor="password" className="text-sm font-medium text-white/70">
                 Password
               </label>
-              <Link href="/auth/forgot-password"
-                    className="text-xs text-white/50 hover:text-white/80 transition-colors">
-                Forgot password?
+              {/*
+                PART 2: "Forgot Password" link — visually highlighted with
+                background + border so it is unmissable on mobile
+              */}
+              <Link
+                href="/auth/forgot-password"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg
+                           bg-blue-500/20 border border-blue-400/30 text-blue-300
+                           hover:bg-blue-500/30 hover:text-blue-200 text-xs font-semibold
+                           transition-all duration-150"
+              >
+                <KeyIcon className="w-3 h-3" />
+                Forgot Password?
               </Link>
             </div>
             <input
               id="password" type="password" autoComplete="current-password"
-              disabled={isLocked || submitting} placeholder="••••••••"
+              disabled={isLocked || submitting}
+              placeholder="••••••••"
               {...register('password')}
               className={inputCls}
             />
@@ -187,9 +225,10 @@ export default function WorkerLoginForm() {
           <button
             type="submit"
             disabled={isLocked || submitting}
-            className="w-full py-3.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold
-                       rounded-xl transition-colors disabled:opacity-40 disabled:cursor-not-allowed
-                       flex items-center justify-center gap-2 text-sm"
+            className="w-full py-3.5 bg-blue-600 hover:bg-blue-500 text-white font-semibold
+                       rounded-xl transition-all duration-150 disabled:opacity-40
+                       disabled:cursor-not-allowed flex items-center justify-center gap-2 text-sm
+                       shadow-lg hover:shadow-blue-500/25"
           >
             {submitting ? (
               <>
@@ -200,24 +239,56 @@ export default function WorkerLoginForm() {
               <>
                 <WorkerIcon className="w-4 h-4" />
                 Access Worker Portal
+                <ArrowRightIcon className="w-4 h-4" />
               </>
             )}
           </button>
         </form>
 
-        <div className="mt-6 pt-4 border-t border-white/10 text-center">
-          <p className="text-white/40 text-sm">
-            Not a worker?{' '}
-            <Link href="/auth/login"
-                  className="text-white/60 hover:text-white transition-colors">
-              Customer login
-            </Link>
-            {' · '}
-            <Link href="/auth/signup"
-                  className="text-white/60 hover:text-white transition-colors">
-              Register as worker
-            </Link>
+        {/*
+          PART 2: Bottom links — each is visually distinct with its own
+          highlighted pill style so they are readable on mobile
+        */}
+        <div className="mt-7 pt-5 border-t border-white/10 space-y-3">
+
+          <p className="text-white/40 text-xs text-center uppercase tracking-widest font-medium">
+            Other Options
           </p>
+
+          {/* Customer Login — highlighted */}
+          <Link
+            href="/auth/login"
+            className="flex items-center justify-between w-full px-4 py-3 rounded-xl
+                       bg-white/5 border border-white/10 hover:bg-white/10 hover:border-white/20
+                       transition-all duration-150 group"
+          >
+            <div className="flex items-center gap-2.5">
+              <UserIcon className="w-4 h-4 text-white/40 group-hover:text-white/70 transition-colors" />
+              <span className="text-white/60 group-hover:text-white/90 text-sm font-medium
+                               transition-colors">
+                Customer Login
+              </span>
+            </div>
+            <ArrowRightIcon className="w-4 h-4 text-white/30 group-hover:text-white/60 transition-colors" />
+          </Link>
+
+          {/* Register as Worker — highlighted, more prominent */}
+          <Link
+            href="/auth/signup"
+            className="flex items-center justify-between w-full px-4 py-3 rounded-xl
+                       bg-blue-500/10 border border-blue-400/20 hover:bg-blue-500/20
+                       hover:border-blue-400/40 transition-all duration-150 group"
+          >
+            <div className="flex items-center gap-2.5">
+              <WrenchIcon className="w-4 h-4 text-blue-400/70 group-hover:text-blue-300 transition-colors" />
+              <span className="text-blue-300/80 group-hover:text-blue-200 text-sm font-semibold
+                               transition-colors">
+                Register as Worker
+              </span>
+            </div>
+            <ArrowRightIcon className="w-4 h-4 text-blue-400/40 group-hover:text-blue-300 transition-colors" />
+          </Link>
+
         </div>
       </div>
     </div>
