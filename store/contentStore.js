@@ -104,11 +104,14 @@ export const useContentStore = create(
     },
 
     async deletePage(id) {
-      const { getAdapter } = await import('@/lib/adapters/index');
-      const adapter = await getAdapter();
-      await adapter.softDelete('pages', id);
-      set((s) => ({ pages: s.pages.filter((p) => p.id !== id) }));
-    },
+  const { getAdapter } = await import('@/lib/adapters/index');
+  const adapter = await getAdapter();
+  await adapter.softDelete('pages', id);
+  // OPTIMISTIC: Remove immediately from local state.
+  // The onSnapshot will confirm, but this prevents the deleted page
+  // from lingering visibly in the admin table after the user clicks Delete.
+  set((s) => ({ pages: s.pages.filter((p) => p.id !== id) }));
+},
 
     async getPageById(id) {
       const { getAdapter } = await import('@/lib/adapters/index');
@@ -232,12 +235,13 @@ export const useContentStore = create(
     },
 
     async deleteMedia(id, url) {
-      const { getAdapter } = await import('@/lib/adapters/index');
-      const adapter = await getAdapter();
-      await adapter.softDelete('media', id);
-      await adapter.deleteFile(url);
-      set((s) => ({ media: s.media.filter((m) => m.id !== id) }));
-    },
+  const { getAdapter } = await import('@/lib/adapters/index');
+  const adapter = await getAdapter();
+  await adapter.softDelete('media', id);
+  await adapter.deleteFile(url);
+  // OPTIMISTIC: Remove immediately
+  set((s) => ({ media: s.media.filter((m) => m.id !== id) }));
+},
 
     // ── Categories (Bug 5 fix) ────────────────────────────────────────────────
 

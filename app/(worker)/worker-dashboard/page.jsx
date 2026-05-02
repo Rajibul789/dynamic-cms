@@ -212,34 +212,95 @@ export default function WorkerDashboardPage() {
       {/* ── Profile completion banner ──────────────────────────────────────── */}
       {!loading && profile && <ProfileBanner profile={profile} />}
 
-      {/* ── Availability toggle ───────────────────────────────────────────── */}
-      {profile && (
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5
-                        flex items-center justify-between gap-4">
-          <div>
-            <h3 className="font-bold text-gray-900">Availability</h3>
-            <p className="text-sm text-gray-500 mt-0.5">
-              {profile.isAvailable
-                ? 'Visible to customers — accepting bookings'
-                : 'Hidden from search results'}
-            </p>
-          </div>
-          <button
-            onClick={handleAvailability}
-            disabled={toggling}
-            aria-label="Toggle availability"
-            className={`relative w-14 h-7 rounded-full cursor-pointer transition-colors
-                        ${profile.isAvailable ? 'bg-green-500' : 'bg-gray-300'}
-                        ${toggling ? 'opacity-60 cursor-not-allowed' : ''}`}
-          >
-            <span
-              className={`absolute top-1 w-5 h-5 bg-white rounded-full shadow
-                          transition-transform duration-200
-                          ${profile.isAvailable ? 'translate-x-8' : 'translate-x-1'}`}
-            />
-          </button>
+      {/* ── Availability toggle — improved visual contrast ─────────────────── */}
+{profile && (
+  <div
+    className={`rounded-2xl border-2 p-5 transition-all duration-300
+                ${profile.isAvailable
+                  ? 'bg-green-50 border-green-300'
+                  : 'bg-gray-50 border-gray-200'}`}
+  >
+    <div className="flex items-center justify-between gap-4">
+      <div className="flex items-center gap-4">
+
+        {/* Status indicator circle */}
+        <div
+          className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0
+                      transition-all duration-300
+                      ${profile.isAvailable
+                        ? 'bg-green-200'
+                        : 'bg-gray-200'}`}
+        >
+          <span
+            className={`w-4 h-4 rounded-full transition-all duration-300
+                        ${profile.isAvailable
+                          ? 'bg-green-500 shadow-lg shadow-green-300'
+                          : 'bg-gray-400'}`}
+          />
         </div>
-      )}
+
+        <div>
+          <h3
+            className={`font-bold text-lg transition-colors
+                        ${profile.isAvailable ? 'text-green-800' : 'text-gray-600'}`}
+          >
+            {profile.isAvailable ? 'Available' : 'Unavailable'}
+          </h3>
+          <p
+            className={`text-sm transition-colors
+                        ${profile.isAvailable ? 'text-green-600' : 'text-gray-400'}`}
+          >
+            {profile.isAvailable
+              ? 'Customers can see and book you right now.'
+              : 'You are hidden from all search results.'}
+          </p>
+        </div>
+      </div>
+
+      {/* Toggle button — large, clearly labeled */}
+      <button
+        onClick={handleAvailability}
+        disabled={toggling}
+        aria-label={`Turn ${profile.isAvailable ? 'off' : 'on'} availability`}
+        className={`relative flex items-center gap-3 px-5 py-3 rounded-2xl font-bold
+                    text-sm transition-all duration-200 shrink-0 select-none
+                    disabled:opacity-60 disabled:cursor-not-allowed
+                    ${profile.isAvailable
+                      ? 'bg-green-500 hover:bg-green-600 text-white shadow-md shadow-green-200'
+                      : 'bg-gray-300 hover:bg-gray-400 text-gray-700'}`}
+      >
+        {/* Animated pill toggle inside the button */}
+        <span
+          className={`relative w-10 h-5 rounded-full transition-colors duration-300
+                      ${profile.isAvailable ? 'bg-green-400' : 'bg-gray-400'}`}
+        >
+          <span
+            className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow
+                        transition-transform duration-300
+                        ${profile.isAvailable ? 'translate-x-5' : 'translate-x-0.5'}`}
+          />
+        </span>
+        <span className="min-w-[80px] text-center">
+          {toggling
+            ? 'Updating…'
+            : profile.isAvailable
+            ? 'Turn Off'
+            : 'Turn On'}
+        </span>
+      </button>
+    </div>
+
+    {/* Animated hint strip */}
+    {profile.isAvailable && (
+      <div className="mt-4 pt-4 border-t border-green-200 flex items-center gap-2">
+        <span className="w-2 h-2 rounded-full bg-green-400 animate-pulse" />
+        <p className="text-green-600 text-xs font-medium">
+          You are live — new booking requests will appear below.
+        </p>
+      </div>
+    )}
+  </div>
+)}
 
       {/* ── Stats ─────────────────────────────────────────────────────────── */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">

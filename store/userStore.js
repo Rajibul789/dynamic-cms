@@ -61,52 +61,112 @@ export const useUserStore = create((set, get) => ({
   // ── Public: subscribe to available workers ──────────────────────────────────
 
   async subscribePublicWorkers() {
-    get()._unsubPublicWorkers?.();
-    set({ publicWorkersLoading: true });
+  get()._unsubPublicWorkers?.();
+  set({ publicWorkersLoading: true });
 
-    const { db } = await import('@/lib/firebase/config');
-    const { collection, query, where, orderBy, onSnapshot } =
-      await import('firebase/firestore');
+  const { db } = await import('@/lib/firebase/config');
+  const {
+    collection, query, where, orderBy, onSnapshot, getDocs,
+  } = await import('firebase/firestore');
 
-    const q = query(
-      collection(db, 'workers'),
-      where('isAvailable', '==', true),
-      orderBy('rating', 'desc'),
-    );
+  const safetyTimer = setTimeout(
+    () => set({ publicWorkersLoading: false }),
+    5000,
+  );
 
-    const safetyTimer = setTimeout(
-      () => set({ publicWorkersLoading: false }),
-      5000,
-    );
+  /**
+   * BUG FIX — Part 5: Workers not visible
+   *
+   * The query `where('isAvailable','==',true) + orderBy('rating','desc')`
+   * requires a composite Firestore index.
+   *
+   * If the index has not been deployed yet, Firestore throws:
+   *   "The query requires an index. You can create it here: ..."
+   *
+   * The onSnapshot error callback was silent — no error was shown to the
+   * developer, workers appeared empty.
+   *
+   * Fix:
+   * 1. Log the real error with the Firestore console link to create the index.
+   * 2. Fall back to a simpler query (where only, no orderBy) so workers
+   *    still appear while the index is being built.
+   * 3. Sort client-side by rating as a fallback.
+   */
+  const primaryQuery = query(
+    collection(db, 'workers'),
+    where('isAvailable', '==', true),
+    orderBy('rating', 'desc'),
+  );
 
-    const unsub = onSnapshot(
-      q,
-      (snap) => {
-        clearTimeout(safetyTimer);
-        set({
-          publicWorkers:        snap.docs.map(normalizeWorker),
-          publicWorkersLoading: false,
-        });
-      },
-      (err) => {
-        console.error('[userStore] subscribePublicWorkers:', err.message);
-        clearTimeout(safetyTimer);
-        set({ publicWorkersLoading: false });
-      },
-    );
-
-    set({
-      _unsubPublicWorkers: () => {
-        unsub();
-        clearTimeout(safetyTimer);
-      },
+  function normalize(snap) {
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id:              d.id,
+        uid:             data.uid             ?? d.id,
+        name:            data.name            ?? '',
+        email:           data.email           ?? '',
+        categoryId:      data.categoryId      ?? '',
+        categoryName:    data.categoryName    ?? '',
+        bio:             data.bio             ?? '',
+        skills:          data.skills          ?? [],
+        location:        data.location        ?? null,
+        rating:          data.rating          ?? 0,
+        reviewCount:     data.reviewCount     ?? 0,
+        ordersCompleted: data.ordersCompleted  ?? 0,
+        isAvailable:     data.isAvailable     ?? false,
+        isVerified:      data.isVerified      ?? false,
+        pricePerHour:    data.pricePerHour    ?? 0,
+        profileImageUrl: data.profileImageUrl ?? '',
+        createdAt:       data.createdAt?.toDate?.()?.toISOString() ?? null,
+        updatedAt:       data.updatedAt?.toDate?.()?.toISOString() ?? null,
+      };
     });
-  },
+  }
 
-  unsubscribePublicWorkers() {
-    get()._unsubPublicWorkers?.();
-    set({ _unsubPublicWorkers: null });
-  },
+  let usedFallback = false;
+
+  const unsub = onSnapshot(
+    primaryQuery,
+    (snap) => {
+      clearTimeout(safetyTimer);
+      if (!usedFallback) {
+        set({ publicWorkers: normalize(snap), publicWorkersLoading: false });
+      }
+    },
+    async (err) => {
+      clearTimeout(safetyTimer);
+      console.error(
+        '[userStore] subscribePublicWorkers — composite index missing or query failed.\n' +
+        'Fix: run `firebase deploy --only firestore:indexes` or visit the link in this error:\n',
+        err.message,
+      );
+
+      // Fallback: query without orderBy (no composite index needed)
+      usedFallback = true;
+      try {
+        const fallbackQuery = query(
+          collection(db, 'workers'),
+          where('isAvailable', '==', true),
+        );
+        const snap = await getDocs(fallbackQuery);
+        const workers = normalize(snap)
+          .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
+        set({ publicWorkers: workers, publicWorkersLoading: false });
+      } catch (fallbackErr) {
+        console.error('[userStore] Fallback query also failed:', fallbackErr.message);
+        set({ publicWorkersLoading: false });
+      }
+    },
+  );
+
+  set({
+    _unsubPublicWorkers: () => {
+      unsub();
+      clearTimeout(safetyTimer);
+    },
+  });
+},
 
   // ── Admin: fetch all workers ────────────────────────────────────────────────
 
