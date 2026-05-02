@@ -17,13 +17,18 @@ import {
   verifyPayment,
 }                                  from '@/lib/payment';
 import { formatDistance }          from '@/lib/location';
+import LoadingSpinner              from '@/components/shared/LoadingSpinner';
+import {
+  CloseIcon, ArrowRightIcon, SpinnerIcon,
+  CalendarIcon, LocationIcon, BookingIcon,
+}                                  from '@/components/icons';
 
-function Stars({ rating }) {
+function Stars({ rating = 0 }) {
   return (
     <div className="flex items-center gap-0.5">
       {[1,2,3,4,5].map((s) => (
         <svg key={s}
-             className={`w-4 h-4 ${s <= Math.round(rating ?? 0) ? 'text-amber-400' : 'text-gray-200'}`}
+             className={`w-4 h-4 ${s <= Math.round(rating) ? 'text-amber-400' : 'text-gray-200'}`}
              fill="currentColor" viewBox="0 0 20 20">
           <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
         </svg>
@@ -33,10 +38,7 @@ function Stars({ rating }) {
 }
 
 /**
- * @param {{
- *   worker:  object | null,
- *   onClose: function,
- * }} props
+ * @param {{ worker: object | null, onClose: function }} props
  */
 export default function BookingModal({ worker, onClose }) {
   const router   = useRouter();
@@ -48,7 +50,15 @@ export default function BookingModal({ worker, onClose }) {
   const [submitting, setSubmitting] = useState(false);
   const [bookingId,  setBookingId]  = useState(null);
   const [hours,      setHours]      = useState(2);
-  const [pricing,    setPricing]    = useState(null);
+
+  /**
+   * BUG FIX: `calculateBookingPrice` returns `finalPrice`, NOT `totalAmount`.
+   * Previous code read `pricing?.totalAmount` which was always `undefined`,
+   * causing the total to display as ₹0 and priceQuoted to be saved as 0.
+   *
+   * All reads of `pricing.totalAmount` are now `pricing.finalPrice`.
+   */
+  const [pricing, setPricing] = useState(null);
 
   const { register, handleSubmit, watch, formState: { errors } } = useForm({
     resolver: zodResolver(bookingSchema),
@@ -67,11 +77,19 @@ export default function BookingModal({ worker, onClose }) {
 
   // Recalculate pricing when hours or worker changes
   useEffect(() => {
-    if (!worker?.pricePerHour) { setPricing(null); return; }
-    const surcharge = isFinite(worker.distance) && worker.distance > 5
-      ? worker.distance > 30 ? 20 : worker.distance > 15 ? 10 : 5
-      : 0;
-    setPricing(calculateBookingPrice(worker.pricePerHour, hours, surcharge));
+    if (!worker?.pricePerHour || worker.pricePerHour <= 0) {
+      setPricing(null);
+      return;
+    }
+
+    // Calculate distance surcharge
+    const surcharge =
+      isFinite(worker.distance) && worker.distance > 5
+        ? worker.distance > 30 ? 20 : worker.distance > 15 ? 10 : 5
+        : 0;
+
+    const result = calculateBookingPrice(worker.pricePerHour, hours, surcharge);
+    setPricing(result);
   }, [hours, worker]);
 
   async function onFormSubmit() {
@@ -95,11 +113,16 @@ export default function BookingModal({ worker, onClose }) {
         description,
         scheduledAt,
         address,
-        priceQuoted:  pricing?.totalAmount ?? 0,
+        // BUG FIX: was pricing?.totalAmount ?? 0 → now pricing?.finalPrice ?? 0
+        priceQuoted:  pricing?.finalPrice ?? 0,
+        basePrice:    pricing?.basePrice  ?? 0,
+        platformFee:  pricing?.platformFee ?? 0,
+        gstAmount:    pricing?.gstAmount   ?? 0,
       });
       setBookingId(id);
 
-      if (PAYMENT_CONFIG.enabled && pricing?.amountInPaise >= 100) {
+      // Only go to payment step if payment is enabled and amount is valid
+      if (PAYMENT_CONFIG.enabled && (pricing?.amountInPaise ?? 0) >= 100) {
         setStep('payment');
       } else {
         setStep('success');
@@ -116,11 +139,10 @@ export default function BookingModal({ worker, onClose }) {
     try {
       const order = await createPaymentOrder({
         bookingId,
-        amountInPaise: pricing.amountInPaise,
+        amountInPaise: pricing?.amountInPaise ?? 0,
       });
 
       if (order.stub) {
-        // Payment disabled — treat as success
         setStep('success');
         return;
       }
@@ -164,51 +186,50 @@ export default function BookingModal({ worker, onClose }) {
     form:    'Book Service',
     confirm: 'Confirm Booking',
     payment: 'Complete Payment',
-    success: 'Booking Confirmed! 🎉',
+    success: 'Booking Confirmed!',
   };
 
   return (
     <div
       className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm
-                 flex items-end sm:items-center justify-center
-                 p-0 sm:p-4 animate-fade-in"
+                 flex items-end sm:items-center justify-center p-0 sm:p-4"
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div className="bg-white w-full sm:max-w-lg sm:rounded-2xl shadow-2xl
-                      overflow-hidden max-h-[95vh] flex flex-col animate-slide-in">
+                      overflow-hidden max-h-[95vh] flex flex-col">
 
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
           <h2 className="font-bold text-gray-900 text-lg">{stepTitles[step]}</h2>
-          <button
-            onClick={onClose}
-            className="p-2 rounded-xl text-gray-400 hover:text-gray-600
-                       hover:bg-gray-100 transition-colors"
-          >
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24"
-                 stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-            </svg>
+          <button onClick={onClose}
+                  className="p-2 rounded-xl text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors">
+            <CloseIcon className="w-5 h-5" />
           </button>
         </div>
 
         {/* Worker summary (form + confirm) */}
         {(step === 'form' || step === 'confirm') && (
           <div className="flex items-center gap-4 px-5 py-4 bg-gray-50 border-b border-gray-100">
-            <div className="w-14 h-14 rounded-2xl overflow-hidden bg-gray-200 shrink-0">
+            <div className="w-12 h-12 rounded-2xl overflow-hidden bg-gray-200 shrink-0">
               {worker.profileImageUrl ? (
                 <img src={worker.profileImageUrl} alt={worker.name}
                      className="w-full h-full object-cover" />
               ) : (
-                <div className="w-full h-full flex items-center justify-center text-3xl">👷</div>
+                <div className="w-full h-full flex items-center justify-center bg-blue-50
+                                text-blue-600 text-xl font-bold">
+                  {(worker.name || 'W')[0].toUpperCase()}
+                </div>
               )}
             </div>
             <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 <p className="font-bold text-gray-900">{worker.name}</p>
                 {worker.isVerified && (
-                  <span className="text-[10px] font-bold text-blue-600 bg-blue-50
-                                   px-1.5 py-0.5 rounded">✓</span>
+                  <svg className="w-4 h-4 text-blue-500" fill="none" viewBox="0 0 24 24"
+                       stroke="currentColor" strokeWidth={1.75}>
+                    <path strokeLinecap="round" strokeLinejoin="round"
+                      d="M9 12.75L11.25 15 15 9.75M21 12c0 1.268-.63 2.39-1.593 3.068a3.745 3.745 0 01-1.043 3.296..." />
+                  </svg>
                 )}
               </div>
               <p className="text-gray-500 text-sm">{worker.categoryName}</p>
@@ -217,22 +238,24 @@ export default function BookingModal({ worker, onClose }) {
                 <span className="text-xs text-gray-400">({worker.reviewCount ?? 0})</span>
                 {isFinite(worker.distance) && (
                   <span className="text-xs text-blue-600 font-medium">
-                    📍 {formatDistance(worker.distance)}
+                    {formatDistance(worker.distance)}
                   </span>
                 )}
               </div>
             </div>
             <div className="text-right shrink-0">
-              <p className="font-bold text-gray-900">{formatPrice(worker.pricePerHour)}</p>
-              <p className="text-xs text-gray-400">/hour</p>
+              <p className="font-bold text-gray-900">
+                {formatPrice(worker.pricePerHour ?? 0)}
+              </p>
+              <p className="text-xs text-gray-400">starting</p>
             </div>
           </div>
         )}
 
-        {/* Scrollable body */}
+        {/* Body */}
         <div className="flex-1 overflow-y-auto">
 
-          {/* ── Form step ──────────────────────────────────────────────── */}
+          {/* ── Form step ─────────────────────────────────────────────── */}
           {step === 'form' && (
             <form id="booking-form" onSubmit={handleSubmit(onFormSubmit)}
                   noValidate className="p-5 space-y-4">
@@ -242,11 +265,11 @@ export default function BookingModal({ worker, onClose }) {
               {/* Description */}
               <div>
                 <label className="block text-sm font-semibold text-gray-700 mb-1.5">
-                  Describe what you need *
+                  What do you need? *
                 </label>
                 <textarea
                   {...register('description')}
-                  placeholder="e.g. Leaking pipe under the kitchen sink. Tried basic repairs but water is still coming through."
+                  placeholder="Describe the work you need done…"
                   className={`${inputCls} min-h-[80px] resize-none`}
                   rows={3}
                 />
@@ -285,10 +308,10 @@ export default function BookingModal({ worker, onClose }) {
                 </div>
               </div>
 
-              {/* Scheduled date */}
+              {/* Date */}
               <div>
                 <label className="block text-sm font-semibold text-gray-700 mb-1.5">
-                  Preferred Date & Time *
+                  Preferred Date &amp; Time *
                 </label>
                 <input
                   type="datetime-local"
@@ -308,7 +331,7 @@ export default function BookingModal({ worker, onClose }) {
                 </label>
                 <input
                   {...register('address')}
-                  placeholder="Full address where the work will be done"
+                  placeholder="Full address where work will be done"
                   className={inputCls}
                 />
                 {errors.address && (
@@ -316,22 +339,22 @@ export default function BookingModal({ worker, onClose }) {
                 )}
               </div>
 
-              {/* Price preview */}
-              {pricing && (
+              {/* Price preview — BUG FIX: pricing.finalPrice instead of pricing.totalAmount */}
+              {pricing ? (
                 <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 space-y-1.5">
                   <p className="font-semibold text-blue-900 text-sm">Estimated Cost</p>
                   {[
                     {
                       label: `${formatPrice(worker.pricePerHour)} × ${hours}hr`,
-                      value: formatPrice(pricing.baseAmount),
+                      value: formatPrice(pricing.basePrice),
                     },
-                    pricing.distanceFee > 0 && {
-                      label: 'Travel surcharge',
-                      value: `+${formatPrice(pricing.distanceFee)}`,
-                    },
-                    {
-                      label: `Platform fee (${PAYMENT_CONFIG.platformFeePercent}%)`,
+                    pricing.platformFee > 0 && {
+                      label: `Platform fee (${pricing.platformPercent}%)`,
                       value: `+${formatPrice(pricing.platformFee)}`,
+                    },
+                    pricing.gstAmount > 0 && {
+                      label: `GST (${pricing.gstPercent}%)`,
+                      value: `+${formatPrice(pricing.gstAmount)}`,
                     },
                   ]
                     .filter(Boolean)
@@ -344,14 +367,22 @@ export default function BookingModal({ worker, onClose }) {
                   <div className="flex justify-between font-bold text-blue-900 pt-1
                                   border-t border-blue-200 text-sm">
                     <span>Total</span>
-                    <span>{formatPrice(pricing.totalAmount)}</span>
+                    {/* ← BUG FIX: was pricing?.totalAmount */}
+                    <span>{formatPrice(pricing.finalPrice)}</span>
                   </div>
+                </div>
+              ) : (
+                <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
+                  <p className="text-amber-700 text-sm">
+                    Worker's starting price is not set. You can still book and discuss
+                    pricing directly.
+                  </p>
                 </div>
               )}
             </form>
           )}
 
-          {/* ── Confirm step ───────────────────────────────────────────── */}
+          {/* ── Confirm step ──────────────────────────────────────────── */}
           {step === 'confirm' && (
             <div className="p-5 space-y-4">
               <div className="space-y-3 text-sm">
@@ -365,9 +396,9 @@ export default function BookingModal({ worker, onClose }) {
                         })
                       : '—',
                   },
-                  { label: 'Address',     value: address },
+                  { label: 'Address',     value: address      },
                   { label: 'Duration',    value: `${hours} hour${hours !== 1 ? 's' : ''}` },
-                  { label: 'Description', value: description },
+                  { label: 'Description', value: description  },
                 ].map(({ label, value }) => (
                   <div key={label} className="flex gap-4">
                     <span className="text-gray-400 font-medium w-24 shrink-0">{label}</span>
@@ -376,52 +407,73 @@ export default function BookingModal({ worker, onClose }) {
                 ))}
               </div>
 
-              {pricing && (
+              {pricing ? (
                 <div className="bg-gray-50 rounded-xl p-4">
                   <div className="flex justify-between items-center">
                     <span className="font-semibold text-gray-700">Total Amount</span>
+                    {/* ← BUG FIX: was pricing?.totalAmount */}
                     <span className="text-2xl font-bold text-gray-900">
-                      {formatPrice(pricing.totalAmount)}
+                      {formatPrice(pricing.finalPrice)}
                     </span>
                   </div>
                   <p className="text-xs text-gray-400 mt-1">
                     {PAYMENT_CONFIG.enabled
                       ? 'Payment will be processed after confirmation.'
-                      : 'Pay directly to the worker. Online payment coming soon.'}
+                      : 'Pay directly to the worker on site.'}
+                  </p>
+                </div>
+              ) : (
+                <div className="bg-gray-50 rounded-xl p-4">
+                  <p className="text-gray-500 text-sm">
+                    Price to be confirmed with worker.
                   </p>
                 </div>
               )}
             </div>
           )}
 
-          {/* ── Payment step ───────────────────────────────────────────── */}
+          {/* ── Payment step ──────────────────────────────────────────── */}
           {step === 'payment' && (
             <div className="p-5 text-center space-y-4">
-              <p className="text-5xl">💳</p>
+              <BookingIcon className="w-12 h-12 text-blue-300 mx-auto" />
               <p className="font-semibold text-gray-900">Complete your payment</p>
-              <p className="text-gray-500 text-sm">
-                Secure payment of{' '}
-                <strong>{pricing && formatPrice(pricing.totalAmount)}</strong>{' '}
-                via Razorpay. UPI, cards, net banking accepted.
-              </p>
+              {pricing && (
+                <p className="text-gray-500 text-sm">
+                  Secure payment of{' '}
+                  {/* ← BUG FIX: was pricing?.totalAmount */}
+                  <strong>{formatPrice(pricing.finalPrice)}</strong>{' '}
+                  via Razorpay. UPI, cards, net banking accepted.
+                </p>
+              )}
             </div>
           )}
 
-          {/* ── Success step ───────────────────────────────────────────── */}
+          {/* ── Success step ──────────────────────────────────────────── */}
           {step === 'success' && (
             <div className="p-8 text-center space-y-4">
-              <p className="text-6xl animate-bounce-in">🎉</p>
+              <div className="w-16 h-16 bg-green-100 rounded-2xl flex items-center
+                              justify-center mx-auto">
+                <svg className="w-8 h-8 text-green-600" fill="none" viewBox="0 0 24 24"
+                     stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />
+                </svg>
+              </div>
               <h3 className="text-xl font-bold text-gray-900">Booking Confirmed!</h3>
               <p className="text-gray-500 text-sm leading-relaxed">
                 Your request has been sent to{' '}
                 <strong>{worker.name}</strong>.
-                You will be notified when they accept.
+                You'll be notified when they accept.
               </p>
               <div className="bg-gray-50 rounded-xl p-4 text-sm text-left space-y-2">
                 {[
                   { label: 'Worker',  value: worker.name         },
                   { label: 'Service', value: worker.categoryName },
-                  { label: 'Status',  value: '⏳ Pending acceptance' },
+                  {
+                    label: 'Amount',
+                    // ← BUG FIX: was pricing?.totalAmount
+                    value: pricing ? formatPrice(pricing.finalPrice) : 'TBD',
+                  },
+                  { label: 'Status',  value: 'Pending acceptance' },
                 ].map(({ label, value }) => (
                   <div key={label} className="flex justify-between">
                     <span className="text-gray-400">{label}</span>
@@ -462,8 +514,7 @@ export default function BookingModal({ worker, onClose }) {
                                  font-bold rounded-xl transition-colors disabled:opacity-50
                                  flex items-center justify-center gap-2">
                 {submitting ? (
-                  <span className="w-4 h-4 border-2 border-white/30 border-t-white
-                                   rounded-full animate-spin" />
+                  <SpinnerIcon className="w-4 h-4" />
                 ) : 'Confirm Booking'}
               </button>
             </>
@@ -473,16 +524,19 @@ export default function BookingModal({ worker, onClose }) {
             <>
               <button onClick={() => setStep('success')}
                       className="flex-1 py-3 border-2 border-gray-200 text-gray-500
-                                 font-medium rounded-xl text-sm hover:border-gray-300 transition-colors">
+                                 font-medium rounded-xl text-sm hover:border-gray-300">
                 Pay later (cash)
               </button>
               <button onClick={handlePayment} disabled={submitting}
                       className="flex-1 py-3 bg-green-600 hover:bg-green-700 text-white
                                  font-bold rounded-xl transition-colors disabled:opacity-50
                                  flex items-center justify-center gap-2">
-                {submitting
-                  ? <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  : <>Pay {pricing && formatPrice(pricing.totalAmount)}</>}
+                {submitting ? (
+                  <SpinnerIcon className="w-4 h-4" />
+                ) : (
+                  /* ← BUG FIX: was pricing?.totalAmount */
+                  <>Pay {pricing ? formatPrice(pricing.finalPrice) : ''}</>
+                )}
               </button>
             </>
           )}

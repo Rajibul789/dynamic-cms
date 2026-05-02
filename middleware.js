@@ -52,6 +52,7 @@ const CUSTOMER_PREFIXES = [
   '/customer-dashboard',
   '/customer-bookings',
   '/job-requests',      // Customer job request board ← FIXED
+  '/jobs',
 ];
 
 const WORKER_PREFIXES = [
@@ -184,6 +185,8 @@ export const config = {
     '/customer-dashboard/:path*',
     '/customer-bookings/:path*',
     '/job-requests/:path*',
+    '/jobs/:path*',           // ← NEW
+    '/service',               // ← NEW (public, but include for maintenance check)
     // Worker routes
     '/worker-dashboard/:path*',
     '/worker-profile/:path*',

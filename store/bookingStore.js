@@ -31,55 +31,82 @@ function normalizeBooking(docSnap) {
 }
 
 export const useBookingStore = create((set, get) => ({
-  // Customer
   customerBookings:        [],
   customerBookingsLoading: false,
-
-  // Worker
   workerBookings:          [],
   workerBookingsLoading:   false,
-
-  // Admin
   allBookings:             [],
   allBookingsLoading:      false,
 
   _unsubCustomer: null,
   _unsubWorker:   null,
 
-  // ── Customer: subscribe to own bookings ─────────────────────────────────────
+  // ── Customer: subscribe to own bookings ───────────────────────────────────
 
   async subscribeCustomerBookings(customerId) {
     get()._unsubCustomer?.();
     set({ customerBookingsLoading: true });
 
     const { db } = await import('@/lib/firebase/config');
-    const { collection, query, where, orderBy, onSnapshot } =
-      await import('firebase/firestore');
+    const {
+      collection, query, where, orderBy, onSnapshot, getDocs,
+    } = await import('firebase/firestore');
 
-    const q = query(
-      collection(db, 'bookings'),
-      where('customerId', '==', customerId),
-      orderBy('createdAt', 'desc'),
-    );
-
+    /**
+     * BUG FIX (Bug 4):
+     * The query `where('customerId','==',id) + orderBy('createdAt','desc')`
+     * requires a composite index. If the index is missing, the onSnapshot
+     * error callback fires silently and bookings never appear.
+     *
+     * Fix: try the full query first. On error, fall back to a simple
+     * `where` only query and sort client-side. Bookings still appear
+     * while the index is being built.
+     */
     const safetyTimer = setTimeout(
       () => set({ customerBookingsLoading: false }),
       5000,
     );
 
+    let usedFallback = false;
+
     const unsub = onSnapshot(
-      q,
+      query(
+        collection(db, 'bookings'),
+        where('customerId', '==', customerId),
+        orderBy('createdAt', 'desc'),
+      ),
       (snap) => {
         clearTimeout(safetyTimer);
-        set({
-          customerBookings:        snap.docs.map(normalizeBooking),
-          customerBookingsLoading: false,
-        });
+        if (!usedFallback) {
+          set({
+            customerBookings:        snap.docs.map(normalizeBooking),
+            customerBookingsLoading: false,
+          });
+        }
       },
-      (err) => {
+      async (err) => {
         clearTimeout(safetyTimer);
-        console.error('[bookingStore] subscribeCustomerBookings:', err.message);
-        set({ customerBookingsLoading: false });
+        console.error(
+          '[bookingStore] subscribeCustomerBookings — composite index missing.\n' +
+          'Run: firebase deploy --only firestore:indexes\n',
+          err.message,
+        );
+        usedFallback = true;
+        try {
+          const snap = await getDocs(
+            query(
+              collection(db, 'bookings'),
+              where('customerId', '==', customerId),
+            ),
+          );
+          const bookings = snap.docs
+            .map(normalizeBooking)
+            .sort((a, b) => new Date(b.createdAt ?? 0) - new Date(a.createdAt ?? 0));
+          set({ customerBookings: bookings, customerBookingsLoading: false });
+        } catch (fallbackErr) {
+          console.error('[bookingStore] Customer fallback failed:', fallbackErr.message);
+          set({ customerBookingsLoading: false });
+        }
       },
     );
 
@@ -91,40 +118,62 @@ export const useBookingStore = create((set, get) => ({
     set({ _unsubCustomer: null });
   },
 
-  // ── Worker: subscribe to incoming bookings ───────────────────────────────────
+  // ── Worker: subscribe to incoming bookings ────────────────────────────────
 
   async subscribeWorkerBookings(workerId) {
     get()._unsubWorker?.();
     set({ workerBookingsLoading: true });
 
     const { db } = await import('@/lib/firebase/config');
-    const { collection, query, where, orderBy, onSnapshot } =
-      await import('firebase/firestore');
-
-    const q = query(
-      collection(db, 'bookings'),
-      where('workerId', '==', workerId),
-      orderBy('createdAt', 'desc'),
-    );
+    const {
+      collection, query, where, orderBy, onSnapshot, getDocs,
+    } = await import('firebase/firestore');
 
     const safetyTimer = setTimeout(
       () => set({ workerBookingsLoading: false }),
       5000,
     );
 
+    let usedFallback = false;
+
     const unsub = onSnapshot(
-      q,
+      query(
+        collection(db, 'bookings'),
+        where('workerId', '==', workerId),
+        orderBy('createdAt', 'desc'),
+      ),
       (snap) => {
         clearTimeout(safetyTimer);
-        set({
-          workerBookings:        snap.docs.map(normalizeBooking),
-          workerBookingsLoading: false,
-        });
+        if (!usedFallback) {
+          set({
+            workerBookings:        snap.docs.map(normalizeBooking),
+            workerBookingsLoading: false,
+          });
+        }
       },
-      (err) => {
+      async (err) => {
         clearTimeout(safetyTimer);
-        console.error('[bookingStore] subscribeWorkerBookings:', err.message);
-        set({ workerBookingsLoading: false });
+        console.error(
+          '[bookingStore] subscribeWorkerBookings — composite index missing.\n' +
+          'Run: firebase deploy --only firestore:indexes\n',
+          err.message,
+        );
+        usedFallback = true;
+        try {
+          const snap = await getDocs(
+            query(
+              collection(db, 'bookings'),
+              where('workerId', '==', workerId),
+            ),
+          );
+          const bookings = snap.docs
+            .map(normalizeBooking)
+            .sort((a, b) => new Date(b.createdAt ?? 0) - new Date(a.createdAt ?? 0));
+          set({ workerBookings: bookings, workerBookingsLoading: false });
+        } catch (fallbackErr) {
+          console.error('[bookingStore] Worker fallback failed:', fallbackErr.message);
+          set({ workerBookingsLoading: false });
+        }
       },
     );
 
@@ -136,7 +185,7 @@ export const useBookingStore = create((set, get) => ({
     set({ _unsubWorker: null });
   },
 
-  // ── Admin: fetch all bookings ────────────────────────────────────────────────
+  // ── Admin: fetch all bookings ─────────────────────────────────────────────
 
   async fetchAllBookings() {
     set({ allBookingsLoading: true });
@@ -154,7 +203,7 @@ export const useBookingStore = create((set, get) => ({
     }
   },
 
-  // ── Create booking (customer direct-book, not quote-based) ──────────────────
+  // ── Create booking ────────────────────────────────────────────────────────
 
   async createBooking(data) {
     const { db }                      = await import('@/lib/firebase/config');
@@ -171,8 +220,8 @@ export const useBookingStore = create((set, get) => ({
       description:   data.description,
       scheduledAt:   Timestamp.fromDate(new Date(data.scheduledAt)),
       address:       data.address,
-      priceQuoted:   data.priceQuoted,
-      basePrice:     data.basePrice     ?? data.priceQuoted,
+      priceQuoted:   data.priceQuoted   ?? 0,
+      basePrice:     data.basePrice     ?? data.priceQuoted ?? 0,
       platformFee:   data.platformFee   ?? 0,
       gstAmount:     data.gstAmount     ?? 0,
       jobRequestId:  data.jobRequestId  ?? null,
@@ -184,7 +233,7 @@ export const useBookingStore = create((set, get) => ({
       updatedAt:     now,
     });
 
-    // Notify the worker of a new booking request
+    // Notify the worker
     await createNotification(
       data.workerId,
       'booking_new',
@@ -195,7 +244,7 @@ export const useBookingStore = create((set, get) => ({
     return docRef.id;
   },
 
-  // ── Accept (worker) ──────────────────────────────────────────────────────────
+  // ── Accept (worker) ───────────────────────────────────────────────────────
 
   async acceptBooking(bookingId, booking) {
     const { db }                        = await import('@/lib/firebase/config');
@@ -214,7 +263,7 @@ export const useBookingStore = create((set, get) => ({
     );
   },
 
-  // ── Reject / decline (worker) ────────────────────────────────────────────────
+  // ── Reject (worker) ───────────────────────────────────────────────────────
 
   async rejectBooking(bookingId, booking) {
     const { db }                        = await import('@/lib/firebase/config');
@@ -237,49 +286,33 @@ export const useBookingStore = create((set, get) => ({
     );
   },
 
-  // ── Complete (worker) — with auto-verification at 999 orders ─────────────────
+  // ── Complete (worker) — with auto-verification at 999 orders ─────────────
 
   async completeBooking(bookingId, booking) {
     const { db }                              = await import('@/lib/firebase/config');
     const { doc, updateDoc, runTransaction, Timestamp } =
       await import('firebase/firestore');
 
-    // Mark the booking itself as completed
     await updateDoc(doc(db, 'bookings', bookingId), {
       status:    'completed',
       updatedAt: Timestamp.now(),
     });
 
-    // Atomically increment ordersCompleted and auto-verify if threshold is met
     const workerRef = doc(db, 'workers', booking.workerId);
-
     await runTransaction(db, async (transaction) => {
-      const workerSnap = await transaction.get(workerRef);
-      if (!workerSnap.exists()) return;
+      const snap = await transaction.get(workerRef);
+      if (!snap.exists()) return;
 
-      const data         = workerSnap.data();
-      const currentCount = data.ordersCompleted ?? 0;
-      const newCount     = currentCount + 1;
+      const data      = snap.data();
+      const newCount  = (data.ordersCompleted ?? 0) + 1;
+      const update    = { ordersCompleted: newCount, updatedAt: Timestamp.now() };
 
-      const AUTO_VERIFY_AT   = 999;
-      const shouldAutoVerify = newCount >= AUTO_VERIFY_AT && !data.isVerified;
-
-      const update = {
-        ordersCompleted: newCount,
-        updatedAt:       Timestamp.now(),
-      };
-
-      if (shouldAutoVerify) {
+      if (newCount >= 999 && !data.isVerified) {
         update.isVerified = true;
-        console.info(
-          `[auto-verify] Worker ${booking.workerId} auto-verified after ${newCount} orders.`,
-        );
       }
-
       transaction.update(workerRef, update);
     });
 
-    // Notify the customer — non-blocking
     await createNotification(
       booking.customerId,
       'booking_completed',
@@ -288,7 +321,7 @@ export const useBookingStore = create((set, get) => ({
     );
   },
 
-  // ── Cancel (customer) ────────────────────────────────────────────────────────
+  // ── Cancel (customer) ─────────────────────────────────────────────────────
 
   async cancelBooking(bookingId, booking) {
     const { db }                        = await import('@/lib/firebase/config');
@@ -302,15 +335,12 @@ export const useBookingStore = create((set, get) => ({
     await createNotification(
       booking.workerId,
       'booking_cancelled',
-      {
-        categoryName:      booking.categoryName,
-        cancelledByWorker: false,
-      },
+      { categoryName: booking.categoryName, cancelledByWorker: false },
       bookingId,
     );
   },
 
-  // ── Mark as paid (after payment verification) ────────────────────────────────
+  // ── Mark as paid ──────────────────────────────────────────────────────────
 
   async markBookingPaid(bookingId, paymentRef) {
     const { db }                        = await import('@/lib/firebase/config');

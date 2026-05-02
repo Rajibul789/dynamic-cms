@@ -30,7 +30,7 @@ export default function CustomerDashboardPage() {
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-8">
 
-      {/* ── Header ────────────────────────────────────────────────────────── */}
+      {/* ── Header ────────────────────────────────────────────────────── */}
       <div className="flex items-center justify-between flex-wrap gap-4">
         <div>
           <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-1">
@@ -43,8 +43,6 @@ export default function CustomerDashboardPage() {
             Find skilled professionals and manage your service requests.
           </p>
         </div>
-
-        {/* Right — notification bell + sign out */}
         <div className="flex items-center gap-3">
           <NotificationBell />
           <button
@@ -59,7 +57,7 @@ export default function CustomerDashboardPage() {
         </div>
       </div>
 
-      {/* ── Quick stats ───────────────────────────────────────────────────── */}
+      {/* ── Quick stats ───────────────────────────────────────────────── */}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
         {[
           {
@@ -98,14 +96,17 @@ export default function CustomerDashboardPage() {
         ))}
       </div>
 
-      {/* ── Quick actions ─────────────────────────────────────────────────── */}
+      {/* ── Quick actions ─────────────────────────────────────────────── */}
       <div>
         <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-4">
           Quick Actions
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
 
-          {/* My Job Requests */}
+          {/*
+            BUG FIX: Changed href from "/jobs" to "/job-requests" (existing route).
+            A redirect page at /jobs → /job-requests also exists as a fallback.
+          */}
           <Link
             href="/job-requests"
             className="group bg-white rounded-2xl border border-gray-100 shadow-sm p-6
@@ -126,7 +127,10 @@ export default function CustomerDashboardPage() {
             </p>
           </Link>
 
-          {/* Browse Workers */}
+          {/*
+            BUG FIX: Changed href from "/service" to "/services" (existing route).
+            A redirect page at /service → /services also exists as a fallback.
+          */}
           <Link
             href="/services"
             className="group bg-white rounded-2xl border border-gray-100 shadow-sm p-6
@@ -149,18 +153,15 @@ export default function CustomerDashboardPage() {
         </div>
       </div>
 
-      {/* ── Nearby workers ────────────────────────────────────────────────── */}
+      {/* ── Workers near you ──────────────────────────────────────────── */}
       <div>
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-xl font-bold text-gray-900">Workers Near You</h2>
-          <Link
-            href="/services"
-            className="text-sm font-semibold hover:underline text-blue-600"
-          >
+          <Link href="/services"
+                className="text-sm font-semibold hover:underline text-blue-600">
             View all →
           </Link>
         </div>
-
         {publicWorkersLoading ? (
           <div className="flex justify-center py-10">
             <LoadingSpinner size="md" label="Finding workers…" />
