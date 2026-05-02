@@ -5,13 +5,14 @@ import { getCurrentPosition, sortWorkersByDistance } from '@/lib/location';
 import WorkerCard                                     from '@/components/public/WorkerCard';
 import BookingModal                                   from '@/components/public/BookingModal';
 import { usePublicAuthStore }                         from '@/store/publicAuthStore';
+import { LocationIcon, ArrowRightIcon }               from '@/components/icons';
 
 export default function NearbyWorkers({
   workers    = [],
   maxVisible = 12,
   compact    = false,
   radiusKm   = 100,
-  onBook,     // Optional: parent provides booking handler
+  onBook,     // Optional: parent overrides the default booking handler
 }) {
   const { user } = usePublicAuthStore();
 
@@ -20,9 +21,11 @@ export default function NearbyWorkers({
   const [locationLoading, setLocationLoading] = useState(false);
   const [categoryFilter,  setCategoryFilter]  = useState('all');
   const [sortMode,        setSortMode]        = useState('distance');
+
+  // BookingModal state — wired in Part 5
   const [bookingWorker,   setBookingWorker]   = useState(null);
 
-  // Silently attempt location on mount
+  // Silently attempt geolocation on mount
   useEffect(() => {
     requestLocation(true);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -42,21 +45,32 @@ export default function NearbyWorkers({
     }
   }
 
-  // Default book handler — redirects to login if not logged in
+  /**
+   * Default booking handler:
+   *  - Not logged in → redirect to login
+   *  - Logged in as customer → open BookingModal
+   *  - Logged in as worker/admin → no-op (they cannot book)
+   *
+   * Parent can override by passing onBook prop.
+   */
   const handleBook = useCallback((worker) => {
+    // Parent override (e.g. from job-request flow)
     if (onBook) {
       onBook(worker);
       return;
     }
+
     if (!user) {
       window.location.href = '/auth/login?redirect=/services';
       return;
     }
-    if (user.role !== 'customer') return; // Workers/admins can't book
+
+    if (user.role !== 'customer') return;
+
     setBookingWorker(worker);
   }, [user, onBook]);
 
-  // Memoized processed list — avoids recalculating on every render
+  // Memoized processed + sorted + filtered worker list
   const processedWorkers = useMemo(() => {
     let list = [...workers];
 
@@ -69,7 +83,9 @@ export default function NearbyWorkers({
     } else if (sortMode === 'rating') {
       list = [...list].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
     } else if (sortMode === 'price') {
-      list = [...list].sort((a, b) => (a.pricePerHour ?? 0) - (b.pricePerHour ?? 0));
+      list = [...list].sort(
+        (a, b) => (a.pricePerHour ?? 0) - (b.pricePerHour ?? 0),
+      );
     }
 
     return list.slice(0, maxVisible);
@@ -86,7 +102,10 @@ export default function NearbyWorkers({
   if (workers.length === 0) {
     return (
       <div className="py-16 text-center">
-        <p className="text-6xl mb-4">👷</p>
+        <div className="w-14 h-14 bg-gray-100 rounded-2xl flex items-center justify-center
+                        mx-auto mb-4">
+          <LocationIcon className="w-7 h-7 text-gray-400" />
+        </div>
         <p className="font-semibold text-gray-500 text-lg">No workers available right now</p>
         <p className="text-gray-400 text-sm mt-1">Check back soon — more are joining!</p>
       </div>
@@ -96,35 +115,37 @@ export default function NearbyWorkers({
   return (
     <div className="space-y-5">
 
-      {/* Location status */}
+      {/* Location status banners */}
       {!userLocation && !locationLoading && (
         <div className="flex items-center justify-between flex-wrap gap-3 px-4 py-3
-                         bg-blue-50 border border-blue-200 rounded-xl">
+                        bg-blue-50 border border-blue-200 rounded-xl">
           <div className="flex items-center gap-2">
-            <span className="text-xl">📍</span>
+            <LocationIcon className="w-5 h-5 text-blue-600 shrink-0" />
             <div>
               <p className="font-semibold text-blue-800 text-sm">
-                {locationError ? 'Location unavailable' : 'Share location for better results'}
+                {locationError ? 'Location unavailable' : 'Share your location?'}
               </p>
               <p className="text-blue-600 text-xs">
                 {locationError
                   ? 'Workers sorted by rating instead.'
-                  : 'See workers closest to you first.'}
+                  : 'See the workers closest to you first.'}
               </p>
             </div>
           </div>
           <button
             onClick={() => requestLocation(false)}
-            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm
-                       font-semibold rounded-xl transition-colors"
+            className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700
+                       text-white text-sm font-semibold rounded-xl transition-colors"
           >
+            <LocationIcon className="w-4 h-4" />
             Share Location
           </button>
         </div>
       )}
 
       {locationLoading && (
-        <div className="flex items-center gap-3 px-4 py-3 bg-blue-50 border border-blue-200 rounded-xl">
+        <div className="flex items-center gap-3 px-4 py-3 bg-blue-50 border
+                        border-blue-200 rounded-xl">
           <span className="w-5 h-5 border-2 border-blue-300 border-t-blue-600
                            rounded-full animate-spin shrink-0" />
           <p className="text-blue-700 text-sm font-medium">Detecting your location…</p>
@@ -133,8 +154,8 @@ export default function NearbyWorkers({
 
       {userLocation && (
         <div className="flex items-center gap-2 px-4 py-2.5 bg-green-50 border
-                         border-green-200 rounded-xl">
-          <span className="text-green-600">📍</span>
+                        border-green-200 rounded-xl">
+          <LocationIcon className="w-4 h-4 text-green-600 shrink-0" />
           <p className="text-green-700 text-sm font-medium flex-1">
             Showing workers nearest to you
           </p>
@@ -147,7 +168,7 @@ export default function NearbyWorkers({
         </div>
       )}
 
-      {/* Filters + sort */}
+      {/* Filters + sort controls */}
       <div className="flex flex-wrap gap-3 items-center">
         {uniqueCategories.length > 1 && (
           <select
@@ -165,9 +186,9 @@ export default function NearbyWorkers({
 
         <div className="flex gap-1 bg-gray-100 rounded-xl p-1 ml-auto">
           {[
-            { id: 'distance', label: '📍 Nearest',       disabled: !userLocation },
-            { id: 'rating',   label: '⭐ Top Rated'                               },
-            { id: 'price',    label: '💰 Lowest Price'                           },
+            { id: 'distance', label: 'Nearest',      disabled: !userLocation },
+            { id: 'rating',   label: 'Top Rated'                             },
+            { id: 'price',    label: 'Lowest Price'                          },
           ].map(({ id, label, disabled }) => (
             <button
               key={id}
@@ -194,25 +215,33 @@ export default function NearbyWorkers({
       {compact ? (
         <div className="space-y-3">
           {processedWorkers.map((worker) => (
-            <WorkerCard key={worker.id} worker={worker} compact onBook={handleBook} />
+            <WorkerCard
+              key={worker.id}
+              worker={worker}
+              compact
+              onBook={handleBook}
+            />
           ))}
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {processedWorkers.map((worker) => (
-            <WorkerCard key={worker.id} worker={worker} onBook={handleBook} />
+            <WorkerCard
+              key={worker.id}
+              worker={worker}
+              onBook={handleBook}
+            />
           ))}
         </div>
       )}
 
-      {/* Booking modal */}
+      {/* Booking Modal — opens when customer clicks "Book Now" on a WorkerCard */}
       {bookingWorker && (
         <BookingModal
           worker={bookingWorker}
           onClose={() => setBookingWorker(null)}
         />
       )}
-
     </div>
   );
 }

@@ -1,36 +1,41 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import Link                    from 'next/link';
-import { usePathname }         from 'next/navigation';
-import { useAuthStore }        from '@/store/authStore';
+import { useState, useEffect, useCallback } from 'react';
+import Link                                  from 'next/link';
+import { usePathname, useRouter }            from 'next/navigation';
+import { useAuthStore }                      from '@/store/authStore';
 import {
   DashboardIcon, PageIcon, CategoryIcon, UserIcon,
   WorkerIcon, BookingIcon, MediaIcon, SettingsIcon,
-  TrashIcon, ServicesIcon,
-} from '@/components/icons';
+  TrashIcon, ServicesIcon, MenuIcon, CloseIcon,
+  LogoutIcon, AdminIcon,
+}                                            from '@/components/icons';
 
-const NAV = [
-  { href: '/dashboard',          label: 'Dashboard',     Icon: DashboardIcon, exact: true },
-  { href: '/pages',              label: 'Pages',          Icon: PageIcon,      exact: true },
-  { href: '/categories',         label: 'Categories',     Icon: CategoryIcon,  exact: true },
-  { href: '/users',              label: 'Users',          Icon: UserIcon,      exact: true },
-  { href: '/workers-admin',      label: 'Workers',        Icon: WorkerIcon,    exact: true },
-  { href: '/bookings',           label: 'Bookings',       Icon: BookingIcon,   exact: true },
-  { href: '/admin-job-requests', label: 'Job Requests',   Icon: ServicesIcon,  exact: true },
-  { href: '/media',              label: 'Media',          Icon: MediaIcon,     exact: true },
-  { href: '/settings',           label: 'Settings',       Icon: SettingsIcon,  exact: true },
+// ─── Navigation items ─────────────────────────────────────────────────────────
+
+const NAV_PRIMARY = [
+  { href: '/dashboard',          label: 'Dashboard',    Icon: DashboardIcon, exact: true  },
+  { href: '/pages',              label: 'Pages',         Icon: PageIcon,      exact: false },
+  { href: '/categories',         label: 'Categories',    Icon: CategoryIcon,  exact: false },
+  { href: '/users',              label: 'Users',         Icon: UserIcon,      exact: false },
+  { href: '/workers-admin',      label: 'Workers',       Icon: WorkerIcon,    exact: false },
+  { href: '/bookings',           label: 'Bookings',      Icon: BookingIcon,   exact: false },
+  { href: '/admin-job-requests', label: 'Job Requests',  Icon: ServicesIcon,  exact: false },
+  { href: '/media',              label: 'Media',         Icon: MediaIcon,     exact: false },
+  { href: '/settings',           label: 'Settings',      Icon: SettingsIcon,  exact: false },
 ];
 
 const NAV_SECONDARY = [
   { href: '/pages/trash', label: 'Trash', Icon: TrashIcon, exact: true },
 ];
 
+// ─── NavLink ─────────────────────────────────────────────────────────────────
+
 function NavLink({ href, label, Icon, exact, onClick }) {
   const pathname = usePathname();
   const active   = exact
     ? pathname === href
-    : pathname.startsWith(href + '/') || pathname === href;
+    : pathname === href || pathname.startsWith(href + '/');
 
   return (
     <Link
@@ -51,155 +56,149 @@ function NavLink({ href, label, Icon, exact, onClick }) {
   );
 }
 
-function SidebarContent({ onClose }) {
-  const { user, logout } = useAuthStore();
+// ─── Sidebar content (shared between desktop and mobile) ──────────────────────
 
+function SidebarContent({ user, onNavClick, onLogout }) {
   return (
     <div className="flex flex-col h-full">
 
-      {/* Brand */}
-      <div className="px-5 py-5 border-b border-admin-border flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <div className="w-7 h-7 rounded-lg bg-brand-600 flex items-center justify-center shadow-glow-brand">
-            <span className="text-white text-xs font-bold">C</span>
+      {/* Logo */}
+      <div className="px-4 py-5 border-b border-admin-border">
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 bg-brand-600 rounded-xl flex items-center justify-center shrink-0">
+            <AdminIcon className="w-5 h-5 text-white" />
           </div>
-          <span className="text-base font-bold text-admin-text tracking-tight">CMS Admin</span>
+          <div className="min-w-0">
+            <p className="font-bold text-admin-text text-sm truncate">Admin Panel</p>
+            <p className="text-admin-muted text-xs truncate">{user?.name ?? 'Administrator'}</p>
+          </div>
         </div>
-        {/* Close button — mobile only */}
-        {onClose && (
-          <button
-            onClick={onClose}
-            className="lg:hidden p-1.5 rounded-lg text-admin-muted hover:text-admin-text
-                       hover:bg-white/[0.05] transition-colors"
-            aria-label="Close menu"
-          >
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
-        )}
       </div>
 
-      {/* Navigation */}
-      <nav className="flex-1 px-3 py-4 overflow-y-auto scrollbar-thin space-y-0.5">
-        <p className="px-3 mb-2 text-2xs font-semibold text-admin-muted/50 uppercase tracking-widest">
-          Main
-        </p>
-        {NAV.map((item) => (
-          <NavLink key={item.href} {...item} onClick={onClose} />
+      {/* Primary nav */}
+      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
+        {NAV_PRIMARY.map((item) => (
+          <NavLink key={item.href} {...item} onClick={onNavClick} />
         ))}
 
+        {/* Divider */}
         <div className="my-3 border-t border-admin-border" />
 
-        <p className="px-3 mb-2 text-2xs font-semibold text-admin-muted/50 uppercase tracking-widest">
-          Other
-        </p>
+        {/* Secondary nav */}
         {NAV_SECONDARY.map((item) => (
-          <NavLink key={item.href} {...item} onClick={onClose} />
+          <NavLink key={item.href} {...item} onClick={onNavClick} />
         ))}
       </nav>
 
-      {/* User footer */}
-      {user && (
-        <div className="px-4 py-4 border-t border-admin-border space-y-3">
-          <div className="flex items-center gap-3 px-1">
+      {/* Footer — user info + logout */}
+      <div className="px-3 py-4 border-t border-admin-border space-y-2">
+        {user && (
+          <div className="flex items-center gap-3 px-3 py-2">
             <div className="w-8 h-8 rounded-full bg-gradient-to-br from-brand-500 to-brand-700
-                            flex items-center justify-center text-white text-xs font-bold shrink-0 shadow-md">
-              {(user.name ?? user.email ?? '?')[0].toUpperCase()}
+                            flex items-center justify-center text-white text-sm font-bold shrink-0">
+              {(user.name || user.email || 'A')[0].toUpperCase()}
             </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-semibold text-admin-text truncate">
-                {user.name ?? 'Admin'}
+            <div className="flex-1 min-w-0">
+              <p className="text-admin-text text-xs font-semibold truncate">
+                {user.name || 'Admin'}
               </p>
-              <p className="text-[10px] text-admin-muted truncate">{user.email}</p>
+              <p className="text-admin-muted text-xs truncate">{user.email}</p>
             </div>
-            <span className="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-medium
-                             bg-brand-600/20 text-brand-400 border border-brand-500/20">
-              {user.role ?? 'admin'}
-            </span>
           </div>
+        )}
 
-          <button
-            onClick={() => { onClose?.(); logout(); }}
-            className="w-full py-2 px-3 rounded-lg bg-admin-bg border border-admin-border
-                       text-admin-muted hover:text-red-400 hover:border-red-500/40
-                       text-xs font-medium transition-colors duration-150 text-left
-                       flex items-center gap-2"
-          >
-            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round"
-                d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15M12 9l-3 3m0 0l3 3m-3-3h12.75" />
-            </svg>
-            Sign out
-          </button>
-        </div>
-      )}
+        <button
+          onClick={onLogout}
+          className="flex items-center gap-3 w-full px-3 py-2.5 rounded-xl text-sm
+                     font-medium text-admin-muted hover:bg-white/[0.05] hover:text-red-400
+                     transition-colors"
+        >
+          <LogoutIcon className="w-4 h-4 shrink-0" />
+          Sign out
+        </button>
+      </div>
     </div>
   );
 }
 
+// ─── Main export ──────────────────────────────────────────────────────────────
+
 export default function AdminSidebar() {
+  const router  = useRouter();
+  const { user, logout } = useAuthStore();
+
   const [mobileOpen, setMobileOpen] = useState(false);
   const pathname = usePathname();
 
-  // Close drawer on route change
+  // Close mobile sidebar on route change
   useEffect(() => {
     setMobileOpen(false);
   }, [pathname]);
 
-  // Prevent body scroll when drawer is open
-  useEffect(() => {
-    if (mobileOpen) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
-    }
-    return () => { document.body.style.overflow = ''; };
-  }, [mobileOpen]);
+  const handleLogout = useCallback(async () => {
+    await logout();
+    router.replace('/admin/login');
+  }, [logout, router]);
+
+  const closeMobile = useCallback(() => setMobileOpen(false), []);
 
   return (
     <>
-      {/* ── Mobile hamburger button ─────────────────────────────────────────── */}
+      {/* ── Desktop sidebar ───────────────────────────────────────────────── */}
+      <aside className="hidden lg:flex flex-col w-60 shrink-0 bg-admin-card
+                        border-r border-admin-border min-h-screen">
+        <SidebarContent
+          user={user}
+          onNavClick={undefined}
+          onLogout={handleLogout}
+        />
+      </aside>
+
+      {/* ── Mobile hamburger button ────────────────────────────────────────── */}
       <button
         onClick={() => setMobileOpen(true)}
-        className="lg:hidden fixed top-4 left-4 z-40 p-2.5 rounded-xl bg-admin-sidebar
-                   border border-admin-border text-admin-muted hover:text-admin-text
-                   shadow-card transition-colors"
-        aria-label="Open navigation menu"
+        className="lg:hidden fixed top-4 left-4 z-50 p-2.5 bg-admin-card border
+                   border-admin-border rounded-xl text-admin-muted hover:text-admin-text
+                   transition-colors shadow-lg"
+        aria-label="Open menu"
       >
-        <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5M3.75 17.25h16.5" />
-        </svg>
+        <MenuIcon className="w-5 h-5" />
       </button>
 
-      {/* ── Mobile overlay backdrop ─────────────────────────────────────────── */}
+      {/* ── Mobile overlay ────────────────────────────────────────────────── */}
       {mobileOpen && (
-        <div
-          className="lg:hidden fixed inset-0 z-40 bg-black/70 backdrop-blur-sm animate-fade-in"
-          onClick={() => setMobileOpen(false)}
-          aria-hidden="true"
-        />
+        <>
+          {/* Backdrop */}
+          <div
+            className="lg:hidden fixed inset-0 z-40 bg-black/60 backdrop-blur-sm
+                       animate-fade-in"
+            onClick={closeMobile}
+          />
+
+          {/* Drawer */}
+          <aside
+            className="lg:hidden fixed inset-y-0 left-0 z-50 w-72 bg-admin-card
+                       border-r border-admin-border shadow-2xl flex flex-col
+                       animate-slide-in"
+          >
+            {/* Close button */}
+            <button
+              onClick={closeMobile}
+              className="absolute top-4 right-4 p-2 rounded-xl text-admin-muted
+                         hover:text-admin-text hover:bg-white/[0.05] transition-colors"
+              aria-label="Close menu"
+            >
+              <CloseIcon className="w-5 h-5" />
+            </button>
+
+            <SidebarContent
+              user={user}
+              onNavClick={closeMobile}
+              onLogout={handleLogout}
+            />
+          </aside>
+        </>
       )}
-
-      {/* ── Mobile drawer ───────────────────────────────────────────────────── */}
-      <aside
-        className={`
-          lg:hidden fixed inset-y-0 left-0 z-50 w-72 bg-admin-sidebar border-r border-admin-border
-          transform transition-transform duration-300 ease-smooth shadow-modal
-          ${mobileOpen ? 'translate-x-0 animate-slide-in-left' : '-translate-x-full'}
-        `}
-        aria-label="Navigation"
-      >
-        <SidebarContent onClose={() => setMobileOpen(false)} />
-      </aside>
-
-      {/* ── Desktop sidebar (always visible ≥ lg) ──────────────────────────── */}
-      <aside
-        className="hidden lg:flex flex-col w-60 shrink-0 bg-admin-sidebar border-r border-admin-border h-screen sticky top-0"
-        aria-label="Navigation"
-      >
-        <SidebarContent />
-      </aside>
     </>
   );
 }

@@ -162,6 +162,47 @@ service cloud.firestore {
       allow delete: if isAdmin() || isOwner(resource.data.customerId);
     }
 
+    // ── jobRequests collection ───────────────────────────────────────────────
+    // Authenticated users can read their own requests, or any open/quoted request.
+    // Admins can read all job requests.
+    // Authenticated users can create requests for themselves as the customer.
+    // Customers and admins can update a request.
+    // Only admins can delete job requests.
+    match /jobRequests/{requestId} {
+      allow read:   if isAuthenticated() && (
+                      resource.data.customerId == request.auth.uid ||
+                      resource.data.status in ['open', 'quoted'] ||
+                      isAdmin()
+                    );
+      allow create: if isAuthenticated() &&
+                    request.resource.data.customerId == request.auth.uid;
+      allow update: if isAuthenticated() && (
+                      resource.data.customerId == request.auth.uid ||
+                      isAdmin()
+                    );
+      allow delete: if isAdmin();
+    }
+
+    // ── quotes collection ────────────────────────────────────────────────────
+    // Workers, customers involved, and admins can read a quote.
+    // Authenticated workers can create quotes for themselves.
+    // Customers and admins can update a quote (e.g. accept/reject).
+    // Only admins can delete quotes.
+    match /quotes/{quoteId} {
+      allow read:   if isAuthenticated() && (
+                      resource.data.workerId   == request.auth.uid ||
+                      resource.data.customerId == request.auth.uid ||
+                      isAdmin()
+                    );
+      allow create: if isAuthenticated() &&
+                    request.resource.data.workerId == request.auth.uid;
+      allow update: if isAuthenticated() && (
+                      resource.data.customerId == request.auth.uid ||
+                      isAdmin()
+                    );
+      allow delete: if isAdmin();
+    }
+
     // ── Default deny ────────────────────────────────────────────────────────
     // Any collection or document not explicitly matched above is denied for
     // all operations, authenticated or not.

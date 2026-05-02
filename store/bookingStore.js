@@ -1,7 +1,6 @@
-import { create }            from 'zustand';
+import { create }             from 'zustand';
 import { createNotification } from '@/lib/notifications';
 
-// Timestamp → ISO string
 const ts = (v) => v?.toDate?.()?.toISOString?.() ?? v ?? null;
 
 function normalizeBooking(docSnap) {
@@ -18,6 +17,11 @@ function normalizeBooking(docSnap) {
     scheduledAt:   ts(d.scheduledAt),
     address:       d.address       ?? '',
     priceQuoted:   d.priceQuoted   ?? 0,
+    basePrice:     d.basePrice     ?? 0,
+    platformFee:   d.platformFee   ?? 0,
+    gstAmount:     d.gstAmount     ?? 0,
+    jobRequestId:  d.jobRequestId  ?? null,
+    quoteId:       d.quoteId       ?? null,
     status:        d.status        ?? 'pending',
     paymentStatus: d.paymentStatus ?? 'unpaid',
     paymentRef:    d.paymentRef    ?? null,
@@ -27,17 +31,22 @@ function normalizeBooking(docSnap) {
 }
 
 export const useBookingStore = create((set, get) => ({
+  // Customer
   customerBookings:        [],
   customerBookingsLoading: false,
+
+  // Worker
   workerBookings:          [],
   workerBookingsLoading:   false,
+
+  // Admin
   allBookings:             [],
   allBookingsLoading:      false,
 
   _unsubCustomer: null,
   _unsubWorker:   null,
 
-  // ── Customer: subscribe to own bookings ─────────────────────────────────
+  // ── Customer: subscribe to own bookings ─────────────────────────────────────
 
   async subscribeCustomerBookings(customerId) {
     get()._unsubCustomer?.();
@@ -58,12 +67,10 @@ export const useBookingStore = create((set, get) => ({
       5000,
     );
 
-    let resolved = false;
     const unsub = onSnapshot(
       q,
       (snap) => {
         clearTimeout(safetyTimer);
-        resolved = true;
         set({
           customerBookings:        snap.docs.map(normalizeBooking),
           customerBookingsLoading: false,
@@ -84,7 +91,7 @@ export const useBookingStore = create((set, get) => ({
     set({ _unsubCustomer: null });
   },
 
-  // ── Worker: subscribe to incoming bookings ───────────────────────────────
+  // ── Worker: subscribe to incoming bookings ───────────────────────────────────
 
   async subscribeWorkerBookings(workerId) {
     get()._unsubWorker?.();
@@ -129,7 +136,7 @@ export const useBookingStore = create((set, get) => ({
     set({ _unsubWorker: null });
   },
 
-  // ── Admin: fetch all bookings ────────────────────────────────────────────
+  // ── Admin: fetch all bookings ────────────────────────────────────────────────
 
   async fetchAllBookings() {
     set({ allBookingsLoading: true });
@@ -147,10 +154,10 @@ export const useBookingStore = create((set, get) => ({
     }
   },
 
-  // ── Create booking (customer) ────────────────────────────────────────────
+  // ── Create booking (customer direct-book, not quote-based) ──────────────────
 
   async createBooking(data) {
-    const { db }                     = await import('@/lib/firebase/config');
+    const { db }                      = await import('@/lib/firebase/config');
     const { collection, addDoc, Timestamp } = await import('firebase/firestore');
 
     const now    = Timestamp.now();
@@ -165,6 +172,11 @@ export const useBookingStore = create((set, get) => ({
       scheduledAt:   Timestamp.fromDate(new Date(data.scheduledAt)),
       address:       data.address,
       priceQuoted:   data.priceQuoted,
+      basePrice:     data.basePrice     ?? data.priceQuoted,
+      platformFee:   data.platformFee   ?? 0,
+      gstAmount:     data.gstAmount     ?? 0,
+      jobRequestId:  data.jobRequestId  ?? null,
+      quoteId:       data.quoteId       ?? null,
       status:        'pending',
       paymentStatus: 'unpaid',
       paymentRef:    null,
@@ -172,7 +184,7 @@ export const useBookingStore = create((set, get) => ({
       updatedAt:     now,
     });
 
-    // Notify the worker about the new request
+    // Notify the worker of a new booking request
     await createNotification(
       data.workerId,
       'booking_new',
@@ -183,10 +195,10 @@ export const useBookingStore = create((set, get) => ({
     return docRef.id;
   },
 
-  // ── Accept (worker) ──────────────────────────────────────────────────────
+  // ── Accept (worker) ──────────────────────────────────────────────────────────
 
   async acceptBooking(bookingId, booking) {
-    const { db }                  = await import('@/lib/firebase/config');
+    const { db }                        = await import('@/lib/firebase/config');
     const { doc, updateDoc, Timestamp } = await import('firebase/firestore');
 
     await updateDoc(doc(db, 'bookings', bookingId), {
@@ -202,10 +214,10 @@ export const useBookingStore = create((set, get) => ({
     );
   },
 
-  // ── Reject/decline (worker) ──────────────────────────────────────────────
+  // ── Reject / decline (worker) ────────────────────────────────────────────────
 
   async rejectBooking(bookingId, booking) {
-    const { db }                  = await import('@/lib/firebase/config');
+    const { db }                        = await import('@/lib/firebase/config');
     const { doc, updateDoc, Timestamp } = await import('firebase/firestore');
 
     await updateDoc(doc(db, 'bookings', bookingId), {
@@ -225,72 +237,61 @@ export const useBookingStore = create((set, get) => ({
     );
   },
 
-  // ── Complete (worker) — with auto-verification ────────────────────────────
+  // ── Complete (worker) — with auto-verification at 999 orders ─────────────────
 
-/**
- * Marks a booking as completed, increments the worker's ordersCompleted
- * counter, and automatically sets isVerified = true if the counter
- * reaches 999.
- *
- * Uses a Firestore transaction so the counter increment and the
- * isVerified update happen atomically — no race condition when
- * multiple bookings complete simultaneously.
- */
-async completeBooking(bookingId, booking) {
-  const { db }                             = await import('@/lib/firebase/config');
-  const { doc, updateDoc, runTransaction, Timestamp } = await import('firebase/firestore');
+  async completeBooking(bookingId, booking) {
+    const { db }                              = await import('@/lib/firebase/config');
+    const { doc, updateDoc, runTransaction, Timestamp } =
+      await import('firebase/firestore');
 
-  // Mark the booking as completed
-  await updateDoc(doc(db, 'bookings', bookingId), {
-    status:    'completed',
-    updatedAt: Timestamp.now(),
-  });
+    // Mark the booking itself as completed
+    await updateDoc(doc(db, 'bookings', bookingId), {
+      status:    'completed',
+      updatedAt: Timestamp.now(),
+    });
 
-  // Atomically increment ordersCompleted and auto-verify if threshold met
-  const workerRef = doc(db, 'workers', booking.workerId);
+    // Atomically increment ordersCompleted and auto-verify if threshold is met
+    const workerRef = doc(db, 'workers', booking.workerId);
 
-  await runTransaction(db, async (transaction) => {
-    const workerSnap = await transaction.get(workerRef);
-    if (!workerSnap.exists()) return;
+    await runTransaction(db, async (transaction) => {
+      const workerSnap = await transaction.get(workerRef);
+      if (!workerSnap.exists()) return;
 
-    const data            = workerSnap.data();
-    const currentCount    = data.ordersCompleted ?? 0;
-    const newCount        = currentCount + 1;
+      const data         = workerSnap.data();
+      const currentCount = data.ordersCompleted ?? 0;
+      const newCount     = currentCount + 1;
 
-    // AUTO-VERIFICATION: 999 completed orders triggers verified badge
-    // Admin can also verify manually at any time before this threshold
-    const AUTO_VERIFY_AT  = 999;
-    const shouldAutoVerify = newCount >= AUTO_VERIFY_AT && !data.isVerified;
+      const AUTO_VERIFY_AT   = 999;
+      const shouldAutoVerify = newCount >= AUTO_VERIFY_AT && !data.isVerified;
 
-    const update = {
-      ordersCompleted: newCount,
-      updatedAt:       Timestamp.now(),
-    };
+      const update = {
+        ordersCompleted: newCount,
+        updatedAt:       Timestamp.now(),
+      };
 
-    if (shouldAutoVerify) {
-      update.isVerified = true;
-      console.info(
-        `[auto-verify] Worker ${booking.workerId} auto-verified after ${newCount} completed orders.`
-      );
-    }
+      if (shouldAutoVerify) {
+        update.isVerified = true;
+        console.info(
+          `[auto-verify] Worker ${booking.workerId} auto-verified after ${newCount} orders.`,
+        );
+      }
 
-    transaction.update(workerRef, update);
-  });
+      transaction.update(workerRef, update);
+    });
 
-  // Notify the customer (non-blocking)
-  const { createNotification } = await import('@/lib/notifications');
-  await createNotification(
-    booking.customerId,
-    'booking_completed',
-    { workerName: booking.workerName },
-    bookingId,
-  );
-},
+    // Notify the customer — non-blocking
+    await createNotification(
+      booking.customerId,
+      'booking_completed',
+      { workerName: booking.workerName },
+      bookingId,
+    );
+  },
 
-  // ── Cancel (customer) ────────────────────────────────────────────────────
+  // ── Cancel (customer) ────────────────────────────────────────────────────────
 
   async cancelBooking(bookingId, booking) {
-    const { db }                  = await import('@/lib/firebase/config');
+    const { db }                        = await import('@/lib/firebase/config');
     const { doc, updateDoc, Timestamp } = await import('firebase/firestore');
 
     await updateDoc(doc(db, 'bookings', bookingId), {
@@ -309,10 +310,10 @@ async completeBooking(bookingId, booking) {
     );
   },
 
-  // ── Mark as paid (after payment verification) ────────────────────────────
+  // ── Mark as paid (after payment verification) ────────────────────────────────
 
   async markBookingPaid(bookingId, paymentRef) {
-    const { db }                  = await import('@/lib/firebase/config');
+    const { db }                        = await import('@/lib/firebase/config');
     const { doc, updateDoc, Timestamp } = await import('firebase/firestore');
 
     await updateDoc(doc(db, 'bookings', bookingId), {
