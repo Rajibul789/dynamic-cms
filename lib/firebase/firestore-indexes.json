@@ -145,6 +145,29 @@
     { "fieldPath": "jobRequestId", "order": "ASCENDING" },
     { "fieldPath": "workerId",     "order": "ASCENDING" }
   ]
+},
+{
+  "collectionGroup": "chats",
+  "queryScope": "COLLECTION",
+  "fields": [
+    { "fieldPath": "customerId",    "order": "ASCENDING"  },
+    { "fieldPath": "lastMessageAt", "order": "DESCENDING" }
+  ]
+},
+{
+  "collectionGroup": "chats",
+  "queryScope": "COLLECTION",
+  "fields": [
+    { "fieldPath": "workerId",      "order": "ASCENDING"  },
+    { "fieldPath": "lastMessageAt", "order": "DESCENDING" }
+  ]
+},
+{
+  "collectionGroup": "messages",
+  "queryScope": "COLLECTION_GROUP",
+  "fields": [
+    { "fieldPath": "createdAt", "order": "ASCENDING" }
+  ]
 }
   ],
   "fieldOverrides": []

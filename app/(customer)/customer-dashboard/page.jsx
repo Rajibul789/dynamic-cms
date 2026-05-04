@@ -30,7 +30,7 @@ export default function CustomerDashboardPage() {
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-8">
 
-      {/* ── Header ────────────────────────────────────────────────────── */}
+      {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-4">
         <div>
           <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-1">
@@ -57,7 +57,7 @@ export default function CustomerDashboardPage() {
         </div>
       </div>
 
-      {/* ── Quick stats ───────────────────────────────────────────────── */}
+      {/* Quick stats */}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
         {[
           {
@@ -67,7 +67,7 @@ export default function CustomerDashboardPage() {
             bg:    'bg-blue-50',
           },
           {
-            label: 'Service Categories',
+            label: 'Categories',
             value: [...new Set(publicWorkers.map((w) => w.categoryId))].length,
             icon:  <ServicesIcon className="w-5 h-5 text-emerald-500" />,
             bg:    'bg-emerald-50',
@@ -96,17 +96,14 @@ export default function CustomerDashboardPage() {
         ))}
       </div>
 
-      {/* ── Quick actions ─────────────────────────────────────────────── */}
+      {/* Quick actions */}
       <div>
         <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-4">
           Quick Actions
         </p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
 
-          {/*
-            BUG FIX: Changed href from "/jobs" to "/job-requests" (existing route).
-            A redirect page at /jobs → /job-requests also exists as a fallback.
-          */}
+          {/* Job Requests */}
           <Link
             href="/job-requests"
             className="group bg-white rounded-2xl border border-gray-100 shadow-sm p-6
@@ -116,21 +113,16 @@ export default function CustomerDashboardPage() {
               <div className="w-12 h-12 bg-blue-100 rounded-2xl flex items-center justify-center">
                 <BookingIcon className="w-6 h-6 text-blue-600" />
               </div>
-              <ArrowRightIcon
-                className="w-5 h-5 text-gray-300 group-hover:text-blue-500
-                           group-hover:translate-x-0.5 transition-all"
-              />
+              <ArrowRightIcon className="w-5 h-5 text-gray-300 group-hover:text-blue-500
+                                         group-hover:translate-x-0.5 transition-all" />
             </div>
             <h3 className="font-bold text-gray-900 mb-1">My Job Requests</h3>
             <p className="text-gray-500 text-sm leading-relaxed">
-              Post a request, compare worker quotes, and book at the best price.
+              Post a request, compare quotes, and book.
             </p>
           </Link>
 
-          {/*
-            BUG FIX: Changed href from "/service" to "/services" (existing route).
-            A redirect page at /service → /services also exists as a fallback.
-          */}
+          {/* Browse Workers */}
           <Link
             href="/services"
             className="group bg-white rounded-2xl border border-gray-100 shadow-sm p-6
@@ -140,25 +132,45 @@ export default function CustomerDashboardPage() {
               <div className="w-12 h-12 bg-emerald-100 rounded-2xl flex items-center justify-center">
                 <ServicesIcon className="w-6 h-6 text-emerald-600" />
               </div>
-              <ArrowRightIcon
-                className="w-5 h-5 text-gray-300 group-hover:text-emerald-500
-                           group-hover:translate-x-0.5 transition-all"
-              />
+              <ArrowRightIcon className="w-5 h-5 text-gray-300 group-hover:text-emerald-500
+                                         group-hover:translate-x-0.5 transition-all" />
             </div>
             <h3 className="font-bold text-gray-900 mb-1">Browse Workers</h3>
             <p className="text-gray-500 text-sm leading-relaxed">
-              Find available professionals near you and book directly.
+              Find professionals near you and book directly.
+            </p>
+          </Link>
+
+          {/* My Chats */}
+          <Link
+            href="/chats"
+            className="group bg-white rounded-2xl border border-gray-100 shadow-sm p-6
+                       hover:shadow-md hover:border-purple-200 transition-all duration-200"
+          >
+            <div className="flex items-center justify-between mb-3">
+              <div className="w-12 h-12 bg-purple-100 rounded-2xl flex items-center justify-center">
+                <svg className="w-6 h-6 text-purple-600" fill="none" viewBox="0 0 24 24"
+                     stroke="currentColor" strokeWidth={1.75}>
+                  <path strokeLinecap="round" strokeLinejoin="round"
+                    d="M20.25 8.511c.884.284 1.5 1.128 1.5 2.097v4.286c0 1.136-.847 2.1-1.98 2.193-.34.027-.68.052-1.02.072v3.091l-3-3c-1.354 0-2.694-.055-4.02-.163a2.115 2.115 0 01-.825-.242m9.345-8.334a2.126 2.126 0 00-.476-.095 48.64 48.64 0 00-8.048 0c-1.131.094-1.976 1.057-1.976 2.192v4.286c0 .837.46 1.58 1.155 1.951m9.345-8.334V6.637c0-1.621-1.152-3.026-2.76-3.235A48.455 48.455 0 0011.25 3c-2.115 0-4.198.137-6.24.402-1.608.209-2.76 1.614-2.76 3.235v6.226c0 1.621 1.152 3.026 2.76 3.235.577.075 1.157.14 1.74.194V21l4.155-4.155" />
+                </svg>
+              </div>
+              <ArrowRightIcon className="w-5 h-5 text-gray-300 group-hover:text-purple-500
+                                         group-hover:translate-x-0.5 transition-all" />
+            </div>
+            <h3 className="font-bold text-gray-900 mb-1">My Chats</h3>
+            <p className="text-gray-500 text-sm leading-relaxed">
+              Discuss job details and agree on prices.
             </p>
           </Link>
         </div>
       </div>
 
-      {/* ── Workers near you ──────────────────────────────────────────── */}
+      {/* Nearby workers */}
       <div>
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-xl font-bold text-gray-900">Workers Near You</h2>
-          <Link href="/services"
-                className="text-sm font-semibold hover:underline text-blue-600">
+          <Link href="/services" className="text-sm font-semibold text-blue-600 hover:underline">
             View all →
           </Link>
         </div>

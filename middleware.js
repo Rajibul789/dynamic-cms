@@ -1,21 +1,15 @@
 import { NextResponse } from 'next/server';
 
-// ─── Module-level maintenance cache (30s TTL) ─────────────────────────────────
+// ─── Maintenance cache (30s TTL) ──────────────────────────────────────────────
 
-const maintenanceCache = {
-  mode:      false,
-  message:   '',
-  expiresAt: 0,
-};
-
-const MAINTENANCE_CACHE_TTL_MS = 30_000;
+const maintenanceCache = { mode: false, message: '', expiresAt: 0 };
+const MAINTENANCE_TTL  = 30_000;
 
 async function getMaintenanceStatus(origin) {
   const now = Date.now();
   if (now < maintenanceCache.expiresAt) {
     return { mode: maintenanceCache.mode, message: maintenanceCache.message };
   }
-
   try {
     const res = await fetch(`${origin}/api/system/status`, {
       headers: { 'x-internal-check': '1' },
@@ -24,13 +18,12 @@ async function getMaintenanceStatus(origin) {
       const data = await res.json();
       maintenanceCache.mode      = data.maintenanceMode    ?? false;
       maintenanceCache.message   = data.maintenanceMessage ?? '';
-      maintenanceCache.expiresAt = now + MAINTENANCE_CACHE_TTL_MS;
+      maintenanceCache.expiresAt = now + MAINTENANCE_TTL;
       return { mode: maintenanceCache.mode, message: maintenanceCache.message };
     }
   } catch {
-    // Fail open — never block traffic if status check fails
+    // Fail open
   }
-
   return { mode: maintenanceCache.mode, message: maintenanceCache.message };
 }
 
@@ -45,23 +38,26 @@ const ADMIN_PREFIXES = [
   '/users',
   '/workers-admin',
   '/bookings',
-  '/admin-job-requests', // Admin view of all job requests
+  '/admin-job-requests',
 ];
 
 const CUSTOMER_PREFIXES = [
   '/customer-dashboard',
   '/customer-bookings',
-  '/job-requests',      // Customer job request board ← FIXED
-  '/jobs',
+  '/job-requests',
+  '/jobs',          // ← alias redirect → /job-requests
+  '/chats',         // ← Part 2: customer chat list
 ];
 
 const WORKER_PREFIXES = [
   '/worker-dashboard',
   '/worker-profile',
-  '/job-board',         // Worker job board ← FIXED (was /worker/job-board)
+  '/job-board',
+  '/worker-chats',  // ← Part 2: worker chat list
 ];
 
-const MAINTENANCE_BYPASS_PREFIXES = [
+// Paths that bypass maintenance check
+const MAINTENANCE_BYPASS = [
   '/_next',
   '/favicon',
   '/maintenance',
@@ -86,18 +82,19 @@ export async function middleware(req) {
   const { pathname } = req.nextUrl;
   const mode         = process.env.NEXT_PUBLIC_BACKEND_MODE;
 
+  // Always allow static assets
   if (/\.[a-z0-9]+$/i.test(pathname)) return NextResponse.next();
 
-  const shouldBypassMaintenance =
-    MAINTENANCE_BYPASS_PREFIXES.some((p) => pathname.startsWith(p));
+  // ── Maintenance check ─────────────────────────────────────────────────────
+  const shouldBypass = MAINTENANCE_BYPASS.some((p) => pathname.startsWith(p));
 
-  if (!shouldBypassMaintenance) {
+  if (!shouldBypass) {
     const { mode: isMaintenance } = await getMaintenanceStatus(req.nextUrl.origin);
 
     if (isMaintenance) {
       if (pathname.startsWith('/api/')) {
         return NextResponse.json(
-          { status: 'maintenance', message: 'App is under maintenance. Please try again later.' },
+          { status: 'maintenance', message: 'App is under maintenance.' },
           { status: 503 },
         );
       }
@@ -105,23 +102,24 @@ export async function middleware(req) {
     }
   }
 
-  const isAdminRoute    = ADMIN_PREFIXES.some((p)    => pathname.startsWith(p));
-  const isCustomerRoute = CUSTOMER_PREFIXES.some((p) => pathname.startsWith(p));
-  const isWorkerRoute   = WORKER_PREFIXES.some((p)   => pathname.startsWith(p));
-  const isProtected     = isAdminRoute || isCustomerRoute || isWorkerRoute;
+  // ── Route protection ──────────────────────────────────────────────────────
+  const isAdmin    = ADMIN_PREFIXES.some((p)    => pathname.startsWith(p));
+  const isCustomer = CUSTOMER_PREFIXES.some((p) => pathname.startsWith(p));
+  const isWorker   = WORKER_PREFIXES.some((p)   => pathname.startsWith(p));
 
-  if (!isProtected) return NextResponse.next();
+  if (!isAdmin && !isCustomer && !isWorker) return NextResponse.next();
 
   const loginUrl = new URL('/auth/login', req.url);
   loginUrl.searchParams.set('redirect', pathname);
 
+  // ── Firebase mode ─────────────────────────────────────────────────────────
   if (mode === 'firebase') {
-    const sessionCookie = req.cookies.get('firebase_session')?.value;
-    const userRole      = req.cookies.get('user_role')?.value;
+    const session  = req.cookies.get('firebase_session')?.value;
+    const userRole = req.cookies.get('user_role')?.value;
 
-    if (!sessionCookie || !userRole) {
-      if (isAdminRoute)  return NextResponse.redirect(new URL('/admin/login', req.url));
-      if (isWorkerRoute) return NextResponse.redirect(new URL('/worker/login', req.url));
+    if (!session || !userRole) {
+      if (isAdmin)  return NextResponse.redirect(new URL('/admin/login', req.url));
+      if (isWorker) return NextResponse.redirect(new URL('/worker/login', req.url));
       return NextResponse.redirect(loginUrl);
     }
 
@@ -129,13 +127,14 @@ export async function middleware(req) {
     const isCustomerRole = userRole === 'customer';
     const isWorkerRole   = userRole === 'worker';
 
-    if (isAdminRoute    && !isAdminRole)    return NextResponse.redirect(new URL(ROLE_HOME[userRole] ?? '/auth/login', req.url));
-    if (isCustomerRoute && !isCustomerRole) return NextResponse.redirect(new URL(ROLE_HOME[userRole] ?? '/auth/login', req.url));
-    if (isWorkerRoute   && !isWorkerRole)   return NextResponse.redirect(new URL(ROLE_HOME[userRole] ?? '/auth/login', req.url));
+    if (isAdmin    && !isAdminRole)    return NextResponse.redirect(new URL(ROLE_HOME[userRole] ?? '/auth/login', req.url));
+    if (isCustomer && !isCustomerRole) return NextResponse.redirect(new URL(ROLE_HOME[userRole] ?? '/auth/login', req.url));
+    if (isWorker   && !isWorkerRole)   return NextResponse.redirect(new URL(ROLE_HOME[userRole] ?? '/auth/login', req.url));
 
     return NextResponse.next();
   }
 
+  // ── Server mode ───────────────────────────────────────────────────────────
   if (mode === 'server') {
     const { verifyAccessToken } = await import('@/lib/auth/jwt');
     const accessToken = req.cookies.get('access_token')?.value;
@@ -154,15 +153,14 @@ export async function middleware(req) {
     const role        = String(payload.role ?? 'customer').toLowerCase();
     const isAdminRole = ['admin', 'superadmin', 'editor'].includes(role);
 
-    if (isAdminRoute    && !isAdminRole)       return NextResponse.redirect(new URL(ROLE_HOME[role] ?? '/auth/login', req.url));
-    if (isCustomerRoute && role !== 'customer') return NextResponse.redirect(new URL(ROLE_HOME[role] ?? '/auth/login', req.url));
-    if (isWorkerRoute   && role !== 'worker')   return NextResponse.redirect(new URL(ROLE_HOME[role] ?? '/auth/login', req.url));
+    if (isAdmin    && !isAdminRole)       return NextResponse.redirect(new URL(ROLE_HOME[role] ?? '/auth/login', req.url));
+    if (isCustomer && role !== 'customer') return NextResponse.redirect(new URL(ROLE_HOME[role] ?? '/auth/login', req.url));
+    if (isWorker   && role !== 'worker')   return NextResponse.redirect(new URL(ROLE_HOME[role] ?? '/auth/login', req.url));
 
     const forwarded = new Headers(req.headers);
     forwarded.set('x-user-uid',   String(payload.uid));
     forwarded.set('x-user-email', String(payload.email));
     forwarded.set('x-user-role',  String(payload.role));
-
     return NextResponse.next({ request: { headers: forwarded } });
   }
 
@@ -171,7 +169,7 @@ export async function middleware(req) {
 
 export const config = {
   matcher: [
-    // Admin routes
+    // Admin
     '/dashboard/:path*',
     '/pages/:path*',
     '/media/:path*',
@@ -181,20 +179,22 @@ export const config = {
     '/workers-admin/:path*',
     '/bookings/:path*',
     '/admin-job-requests/:path*',
-    // Customer routes
+    // Customer
     '/customer-dashboard/:path*',
     '/customer-bookings/:path*',
     '/job-requests/:path*',
-    '/jobs/:path*',           // ← NEW
-    '/service',               // ← NEW (public, but include for maintenance check)
-    // Worker routes
+    '/jobs/:path*',
+    '/chats/:path*',
+    // Worker
     '/worker-dashboard/:path*',
     '/worker-profile/:path*',
-    '/job-board/:path*',          // ← FIXED: was /worker/job-board/:path*
-    // Public routes that need middleware
+    '/job-board/:path*',
+    '/worker-chats/:path*',
+    // Public (maintenance + API)
     '/api/:path*',
     '/home',
     '/services',
+    '/service',
     '/auth/:path*',
     '/worker/login',
   ],
