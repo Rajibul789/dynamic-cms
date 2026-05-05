@@ -49,6 +49,7 @@ export const useContentStore = create(
     _unsubscribePages:      null,
     _unsubscribeMedia:      null,
     _unsubscribeCategories: null,
+    _unsubCategories:       null,
 
     // ── Pages ─────────────────────────────────────────────────────────────────
 
@@ -104,14 +105,11 @@ export const useContentStore = create(
     },
 
     async deletePage(id) {
-  const { getAdapter } = await import('@/lib/adapters/index');
-  const adapter = await getAdapter();
-  await adapter.softDelete('pages', id);
-  // OPTIMISTIC: Remove immediately from local state.
-  // The onSnapshot will confirm, but this prevents the deleted page
-  // from lingering visibly in the admin table after the user clicks Delete.
-  set((s) => ({ pages: s.pages.filter((p) => p.id !== id) }));
-},
+      const { getAdapter } = await import('@/lib/adapters/index');
+      const adapter = await getAdapter();
+      await adapter.softDelete('pages', id);
+      set((s) => ({ pages: s.pages.filter((p) => p.id !== id) }));
+    },
 
     async getPageById(id) {
       const { getAdapter } = await import('@/lib/adapters/index');
@@ -235,36 +233,59 @@ export const useContentStore = create(
     },
 
     async deleteMedia(id, url) {
-  const { getAdapter } = await import('@/lib/adapters/index');
-  const adapter = await getAdapter();
-  await adapter.softDelete('media', id);
-  await adapter.deleteFile(url);
-  // OPTIMISTIC: Remove immediately
-  set((s) => ({ media: s.media.filter((m) => m.id !== id) }));
-},
+      const { getAdapter } = await import('@/lib/adapters/index');
+      const adapter = await getAdapter();
+      await adapter.softDelete('media', id);
+      await adapter.deleteFile(url);
+      set((s) => ({ media: s.media.filter((m) => m.id !== id) }));
+    },
 
-    // ── Categories (Bug 5 fix) ────────────────────────────────────────────────
+    // ── Categories ────────────────────────────────────────────────────────────
 
+    // ── Subscribe to categories (public + admin) ─────────────────────────────
     async subscribeCategories() {
-      get()._unsubscribeCategories?.();
+      get()._unsubCategories?.();
       set({ categoriesLoading: true });
 
-      const { getAdapter } = await import('@/lib/adapters/index');
-      const adapter        = await getAdapter();
+      const { db } = await import('@/lib/firebase/config');
+      const {
+        collection, query, orderBy, onSnapshot,
+      } = await import('firebase/firestore');
 
-      const safetyTimer = setTimeout(() => set({ categoriesLoading: false }), 5000);
+      const safetyTimer = setTimeout(
+        () => set({ categoriesLoading: false }),
+        5000,
+      );
 
-      const unsub = adapter.subscribe('categories', (categories) => {
-        clearTimeout(safetyTimer);
-        set({ categories, categoriesLoading: false });
-      });
+      const unsub = onSnapshot(
+        query(collection(db, 'categories'), orderBy('name', 'asc')),
+        (snap) => {
+          clearTimeout(safetyTimer);
+          set({
+            categories: snap.docs.map((d) => ({
+              id:          d.id,
+              name:        d.data().name        ?? '',
+              description: d.data().description ?? '',
+              icon:        d.data().icon        ?? 'wrench',
+              status:      d.data().status      ?? 'active',
+              createdAt:   d.data().createdAt?.toDate?.()?.toISOString() ?? null,
+            })),
+            categoriesLoading: false,
+          });
+        },
+        (err) => {
+          clearTimeout(safetyTimer);
+          console.error('[contentStore] subscribeCategories:', err.message);
+          set({ categoriesLoading: false });
+        },
+      );
 
-      set({ _unsubscribeCategories: () => { unsub(); clearTimeout(safetyTimer); } });
+      set({ _unsubCategories: () => { unsub(); clearTimeout(safetyTimer); } });
     },
 
     unsubscribeCategories() {
-      get()._unsubscribeCategories?.();
-      set({ _unsubscribeCategories: null });
+      get()._unsubCategories?.();
+      set({ _unsubCategories: null });
     },
 
     async createCategory(data) {

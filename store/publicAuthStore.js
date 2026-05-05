@@ -219,6 +219,43 @@ export const usePublicAuthStore = create((set, get) => ({
     return user;
   },
 
+
+// Add to the existing publicAuthStore — locate the store definition and
+// insert this method alongside logout, signup, etc.
+
+// ── Update customer location ──────────────────────────────────────────────────
+
+/**
+ * Saves the customer's location to their Firestore user document.
+ * Called automatically when location is detected on the services page.
+ *
+ * @param {number}       lat
+ * @param {number}       lng
+ * @param {string|null}  address  — human-readable address or city name
+ */
+async updateUserLocation(lat, lng, address = null) {
+  const user = get().user;
+  if (!user?.uid) return;
+
+  try {
+    const { db }                        = await import('@/lib/firebase/config');
+    const { doc, updateDoc, Timestamp } = await import('firebase/firestore');
+
+    const location = { lat, lng, address: address ?? null, updatedAt: Timestamp.now() };
+
+    // Update Firestore
+    const collection = user.role === 'worker' ? 'workers' : 'users';
+    await updateDoc(doc(db, collection, user.uid), { location });
+
+    // Update local state so it's immediately available
+    set((s) => ({
+      user: s.user ? { ...s.user, location } : null,
+    }));
+  } catch (err) {
+    // Non-critical — location save failure should never break the user session
+    console.warn('[publicAuthStore] updateUserLocation:', err.message);
+  }
+},
   // ── Logout ─────────────────────────────────────────────────────────────────
 
   async logout() {
