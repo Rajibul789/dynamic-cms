@@ -24,36 +24,45 @@ function LocationIcon({ className }) {
 
 /**
  * @param {{
- *   workers:     object[],
- *   maxVisible?: number,
- *   compact?:    boolean,
- *   onBook?:     (worker: object) => void,  — override booking handler
- *   onChat?:     (worker: object) => void,  — override chat handler
+ *   workers:          object[],
+ *   maxVisible?:      number,
+ *   compact?:         boolean,
+ *   initialLocation?: { lat: number, lng: number, address?: string } | null,
+ *   onBook?:          (worker: object) => void,
+ *   onChat?:          (worker: object) => void,
  * }} props
  */
 export default function NearbyWorkers({
-  workers    = [],
-  maxVisible = 12,
-  compact    = false,
-  onBook:    externalOnBook,
-  onChat:    externalOnChat,
+  workers         = [],
+  maxVisible      = 12,
+  compact         = false,
+  initialLocation = null,   // PART 4: pre-supplied stored location
+  onBook:   externalOnBook,
+  onChat:   externalOnChat,
 }) {
   const { user } = usePublicAuthStore();
 
-  const [userLocation,    setUserLocation]    = useState(null);
+  const [userLocation,    setUserLocation]    = useState(initialLocation);
   const [locationError,   setLocationError]   = useState('');
   const [locationLoading, setLocationLoading] = useState(false);
-  const [sortMode,        setSortMode]        = useState('rating');
+  const [sortMode,        setSortMode]        = useState(
+    initialLocation ? 'distance' : 'rating',
+  );
   const [categoryFilter,  setCategoryFilter]  = useState('all');
 
-  // Modals (used when NO external handler is provided)
   const [bookingWorker, setBookingWorker] = useState(null);
   const [chatWorker,    setChatWorker]    = useState(null);
 
-  // Silently attempt geolocation on mount
+  // When the parent passes initialLocation (from stored profile), use it.
+  // Only run silent GPS if no initial location was provided.
   useEffect(() => {
-    detectLocation(true);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    if (initialLocation?.lat) {
+      setUserLocation(initialLocation);
+      setSortMode('distance');
+    } else {
+      detectLocation(true); // silent — no error shown
+    }
+  }, [initialLocation?.lat, initialLocation?.lng]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function detectLocation(silent = false) {
     if (locationLoading) return;
@@ -71,7 +80,6 @@ export default function NearbyWorkers({
     }
   }
 
-  // Default book handler
   const handleBook = useCallback((worker) => {
     if (externalOnBook) { externalOnBook(worker); return; }
     if (!user) { window.location.href = '/auth/login?redirect=/services'; return; }
@@ -79,7 +87,6 @@ export default function NearbyWorkers({
     setBookingWorker(worker);
   }, [user, externalOnBook]);
 
-  // Default chat handler
   const handleChat = useCallback((worker) => {
     if (externalOnChat) { externalOnChat(worker); return; }
     if (!user) { window.location.href = '/auth/login?redirect=/services'; return; }
@@ -87,13 +94,13 @@ export default function NearbyWorkers({
     setChatWorker(worker);
   }, [user, externalOnChat]);
 
-  // Workers with distance attached
   const workersWithDistance = useMemo(() => {
-    if (!userLocation) return workers.map((w) => ({ ...w, distance: Infinity }));
+    if (!userLocation?.lat || !userLocation?.lng) {
+      return workers.map((w) => ({ ...w, distance: Infinity }));
+    }
     return sortWorkersByDistance(workers, userLocation.lat, userLocation.lng);
   }, [workers, userLocation]);
 
-  // Apply category filter + sort + limit
   const processed = useMemo(() => {
     let list = [...workersWithDistance];
 
@@ -108,16 +115,13 @@ export default function NearbyWorkers({
       case 'price':
         list.sort((a, b) => (a.pricePerHour ?? 0) - (b.pricePerHour ?? 0));
         break;
-      case 'rating':
       default:
         list.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
-        break;
     }
 
     return list.slice(0, maxVisible);
   }, [workersWithDistance, categoryFilter, sortMode, maxVisible]);
 
-  // Unique categories from current worker list
   const uniqueCategories = useMemo(() => {
     const seen = new Map();
     workers
@@ -133,8 +137,12 @@ export default function NearbyWorkers({
                         justify-center mx-auto mb-4">
           <LocationIcon className="w-7 h-7 text-gray-400" />
         </div>
-        <p className="font-semibold text-gray-500 text-lg">No workers available right now</p>
-        <p className="text-gray-400 text-sm mt-1">Check back soon — more are joining!</p>
+        <p className="font-semibold text-gray-500 text-lg">
+          No workers available right now
+        </p>
+        <p className="text-gray-400 text-sm mt-1">
+          Check back soon — more are joining!
+        </p>
       </div>
     );
   }
@@ -142,8 +150,8 @@ export default function NearbyWorkers({
   return (
     <div className="space-y-4">
 
-      {/* Location banners */}
-      {!userLocation && !locationLoading && (
+      {/* Location banners — only show when no initialLocation was supplied */}
+      {!initialLocation && !userLocation && !locationLoading && (
         <div className="flex items-center justify-between flex-wrap gap-3 px-4 py-3
                         bg-blue-50 border border-blue-200 rounded-xl">
           <div className="flex items-center gap-2 min-w-0">
@@ -154,7 +162,7 @@ export default function NearbyWorkers({
               </p>
               <p className="text-blue-600 text-xs truncate">
                 {locationError
-                  ? 'Showing workers sorted by rating instead.'
+                  ? 'Workers sorted by rating instead.'
                   : 'See the workers closest to you first.'}
               </p>
             </div>
@@ -175,11 +183,13 @@ export default function NearbyWorkers({
                         border-blue-200 rounded-xl">
           <span className="w-4 h-4 border-2 border-blue-300 border-t-blue-600
                            rounded-full animate-spin shrink-0" />
-          <p className="text-blue-700 text-sm font-medium">Detecting your location…</p>
+          <p className="text-blue-700 text-sm font-medium">
+            Detecting your location…
+          </p>
         </div>
       )}
 
-      {userLocation && (
+      {userLocation && !initialLocation && (
         <div className="flex items-center gap-2 px-4 py-2.5 bg-green-50 border
                         border-green-200 rounded-xl">
           <span className="w-2 h-2 rounded-full bg-green-500 shrink-0" />
@@ -198,14 +208,13 @@ export default function NearbyWorkers({
 
       {/* Controls */}
       <div className="flex flex-wrap gap-3 items-center">
-
-        {/* Category filter */}
         {uniqueCategories.length > 1 && (
           <select
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
-            className="px-3 py-2 border border-gray-200 rounded-xl text-sm text-gray-700
-                       focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+            className="px-3 py-2 border border-gray-200 rounded-xl text-sm
+                       text-gray-700 focus:outline-none focus:ring-2
+                       focus:ring-blue-500 bg-white"
           >
             <option value="all">All categories</option>
             {uniqueCategories.map((c) => (
@@ -214,12 +223,11 @@ export default function NearbyWorkers({
           </select>
         )}
 
-        {/* Sort */}
         <div className="flex gap-1 bg-gray-100 rounded-xl p-1 ml-auto">
           {[
-            { id: 'distance', label: 'Nearest',     disabled: !userLocation },
-            { id: 'rating',   label: 'Top Rated'                            },
-            { id: 'price',    label: 'Lowest Price'                         },
+            { id: 'distance', label: 'Nearest',     disabled: !userLocation?.lat },
+            { id: 'rating',   label: 'Top Rated'                                 },
+            { id: 'price',    label: 'Lowest Price'                              },
           ].map(({ id, label, disabled }) => (
             <button
               key={id}
@@ -247,7 +255,7 @@ export default function NearbyWorkers({
         {' '}workers
       </p>
 
-      {/* Worker grid or list */}
+      {/* Grid / list */}
       {compact ? (
         <div className="space-y-3">
           {processed.map((worker) => (
@@ -273,15 +281,13 @@ export default function NearbyWorkers({
         </div>
       )}
 
-      {/* Booking modal (only when NearbyWorkers manages its own state) */}
+      {/* Modals */}
       {bookingWorker && (
         <BookingModal
           worker={bookingWorker}
           onClose={() => setBookingWorker(null)}
         />
       )}
-
-      {/* Chat modal */}
       {chatWorker && user?.role === 'customer' && (
         <ChatModal
           peer={chatWorker}

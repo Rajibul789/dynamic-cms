@@ -1,377 +1,31 @@
 import { create } from 'zustand';
 
-const IS_PROD = process.env.NODE_ENV === 'production';
-
-// ─── Cookie helpers ──────────────────────────────────────────────────────────
-
-function setAuthCookies(role, token) {
-  if (typeof document === 'undefined') return;
-  const secure = IS_PROD ? '; Secure' : '';
-  const maxAge = 3600;
-  document.cookie = `firebase_session=${token}; Max-Age=${maxAge}; path=/; SameSite=Lax${secure}`;
-  document.cookie = `user_role=${role}; Max-Age=${maxAge}; path=/; SameSite=Lax${secure}`;
-}
-
-function clearAuthCookies() {
-  if (typeof document === 'undefined') return;
-  document.cookie = 'firebase_session=; Max-Age=0; path=/';
-  document.cookie = 'user_role=; Max-Age=0; path=/';
-}
-
-export const ROLE_REDIRECTS = {
-  superadmin: '/dashboard',
-  editor:     '/dashboard',
-  admin:      '/dashboard',
-  customer:   '/customer-dashboard',
-  worker:     '/worker-dashboard',
-};
-
-// ─── Store ────────────────────────────────────────────────────────────────────
-
-export const usePublicAuthStore = create((set, get) => ({
-  user:      null,
-  isLoading: true,
-
-  // ── Initialize ─────────────────────────────────────────────────────────────
-
-  async initialize() {
-    if (get().user && !get().isLoading) return;
-    set({ isLoading: true });
-
-    return new Promise((resolve) => {
-      Promise.all([
-        import('@/lib/firebase/config'),
-        import('firebase/auth'),
-        import('firebase/firestore'),
-      ]).then(([{ auth, db }, { onAuthStateChanged }, { doc, getDoc }]) => {
-        const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
-          unsub();
-          if (!firebaseUser) {
-            set({ user: null, isLoading: false });
-            resolve(null);
-            return;
-          }
-          try {
-            const user = await resolveUserDoc(db, firebaseUser, { doc, getDoc });
-            if (user) {
-              const token = await firebaseUser.getIdToken();
-              setAuthCookies(user.role, token);
-              set({ user, isLoading: false });
-              resolve(user);
-            } else {
-              set({ user: null, isLoading: false });
-              resolve(null);
-            }
-          } catch (err) {
-            console.error('[publicAuthStore] initialize error:', err.message);
-            set({ user: null, isLoading: false });
-            resolve(null);
-          }
-        });
-      });
-    });
-  },
-
-  // ── Login ──────────────────────────────────────────────────────────────────
-
-  /**
-   * BUG FIX: The previous login() had multiple failure paths that silently
-   * prevented workers from logging in:
-   *
-   * 1. If users/{uid} doc was missing, it threw "Account not found"
-   *    instead of trying to recover from workers/{uid}
-   * 2. It never handled the case where Timestamp serialization failed
-   * 3. isActive was checked implicitly by downstream code
-   *
-   * This version:
-   * - Tries admins → users → workers (fallback) in order
-   * - NEVER blocks login based on isActive, isVerified, or ordersCompleted
-   * - Normalizes role to lowercase to prevent case mismatch bugs
-   * - Returns a clear error only when Firebase Auth itself fails
-   */
-  async login(email, password) {
-    const { auth, db }                          = await import('@/lib/firebase/config');
-    const { signInWithEmailAndPassword }         = await import('firebase/auth');
-    const { doc, getDoc, updateDoc, Timestamp } = await import('firebase/firestore');
-
-    // Step 1 — Firebase Auth (always the first gate)
-    let cred;
-    try {
-      cred = await signInWithEmailAndPassword(auth, email, password);
-    } catch (firebaseErr) {
-      // Map Firebase error codes to readable messages
-      throw new Error(mapAuthError(firebaseErr.code));
-    }
-
-    const uid = cred.user.uid;
-
-    // Step 2 — Resolve user identity from Firestore
-    const user = await resolveUserDoc(db, cred.user, { doc, getDoc });
-
-    if (!user) {
-      // Firebase Auth account exists but no Firestore doc at all
-      // This can happen if signup partially failed
-      // Sign them out so they're not in a broken state
-      const { signOut } = await import('firebase/auth');
-      await signOut(auth);
-      throw new Error(
-        'Account setup is incomplete. Please sign up again or contact support.'
-      );
-    }
-
-    // Step 3 — Set cookies and update lastLogin (non-blocking)
-    const token = await cred.user.getIdToken();
-    setAuthCookies(user.role, token);
-
-    // Update lastLogin in whichever collection owns this user
-    const collectionName = ['admin', 'superadmin', 'editor'].includes(user.role)
-      ? 'admins'
-      : 'users';
-    updateDoc(doc(db, collectionName, uid), { lastLogin: Timestamp.now() }).catch(() => {});
-
-    set({ user });
-    return user;
-  },
-
-  // ── Signup ─────────────────────────────────────────────────────────────────
-
-  async signup({ email, password, name, role, categoryId = '', categoryName = '' }) {
-    const { auth, db }                          = await import('@/lib/firebase/config');
-    const { createUserWithEmailAndPassword }     = await import('firebase/auth');
-    const { doc, setDoc, addDoc, collection, Timestamp } = await import('firebase/firestore');
-
-    let cred;
-    try {
-      cred = await createUserWithEmailAndPassword(auth, email, password);
-    } catch (firebaseErr) {
-      throw new Error(mapAuthError(firebaseErr.code));
-    }
-
-    const uid = cred.user.uid;
-    const now = Timestamp.now();
-
-    // Resolve pending category for workers who typed "Other"
-    let resolvedCategoryId   = categoryId;
-    let resolvedCategoryName = categoryName;
-
-    if (role === 'worker' && categoryId.startsWith('pending-')) {
-      try {
-        const catRef = await addDoc(collection(db, 'categories'), {
-          name:        categoryName || 'Other',
-          description: '',
-          icon:        'wrench',
-          status:      'pending',
-          submittedBy: uid,
-          createdAt:   now,
-          updatedAt:   now,
-        });
-        resolvedCategoryId   = catRef.id;
-        resolvedCategoryName = categoryName || 'Other';
-      } catch (err) {
-        console.error('[signup] Failed to create pending category:', err.message);
-      }
-    }
-
-    // Write users/{uid} — this is the primary auth document
-    const userData = {
-      uid,
-      email,
-      name,
-      role,
-      phone:     '',
-      avatarUrl: '',
-      isActive:  true,
-      createdAt: now,
-      lastLogin: now,
-    };
-
-    await setDoc(doc(db, 'users', uid), userData);
-
-    // Write workers/{uid} for worker role
-    if (role === 'worker') {
-      await setDoc(doc(db, 'workers', uid), {
-        uid,
-        userId:          uid,
-        name,
-        email,
-        categoryId:      resolvedCategoryId,
-        categoryName:    resolvedCategoryName,
-        bio:             '',
-        skills:          [],
-        location:        null,
-        rating:          0,
-        reviewCount:     0,
-        ordersCompleted: 0,       // ← Auto-verification counter
-        isAvailable:     false,
-        isVerified:      false,   // ← Trust badge only, NEVER blocks login
-        pricePerHour:    0,
-        profileImageUrl: '',
-        createdAt:       now,
-        updatedAt:       now,
-      });
-    }
-
-    const token = await cred.user.getIdToken();
-    setAuthCookies(role, token);
-
-    const user = { uid, ...userData };
-    set({ user });
-    return user;
-  },
-
-
-// Add to the existing publicAuthStore — locate the store definition and
-// insert this method alongside logout, signup, etc.
-
-// ── Update customer location ──────────────────────────────────────────────────
-
 /**
- * Saves the customer's location to their Firestore user document.
- * Called automatically when location is detected on the services page.
+ * publicAuthStore — authentication for customers, workers, and admins
+ * on the public-facing side of the marketplace.
  *
- * @param {number}       lat
- * @param {number}       lng
- * @param {string|null}  address  — human-readable address or city name
+ * Responsibilities:
+ *  - Firebase Auth sign-in / sign-up / sign-out
+ *  - Sets firebase_session and user_role cookies (read by middleware)
+ *  - Resolves the user's Firestore document (users/ or workers/ or admins/)
+ *  - Stores the full user object including location (Part 4)
+ *  - Provides updateUserLocation() to persist GPS location to profile
  */
-async updateUserLocation(lat, lng, address = null) {
-  const user = get().user;
-  if (!user?.uid) return;
 
-  try {
-    const { db }                        = await import('@/lib/firebase/config');
-    const { doc, updateDoc, Timestamp } = await import('firebase/firestore');
+// ─── Helpers ──────────────────────────────────────────────────────────────────
 
-    const location = { lat, lng, address: address ?? null, updatedAt: Timestamp.now() };
-
-    // Update Firestore
-    const collection = user.role === 'worker' ? 'workers' : 'users';
-    await updateDoc(doc(db, collection, user.uid), { location });
-
-    // Update local state so it's immediately available
-    set((s) => ({
-      user: s.user ? { ...s.user, location } : null,
-    }));
-  } catch (err) {
-    // Non-critical — location save failure should never break the user session
-    console.warn('[publicAuthStore] updateUserLocation:', err.message);
-  }
-},
-  // ── Logout ─────────────────────────────────────────────────────────────────
-
-  async logout() {
-    clearAuthCookies();
-    set({ user: null });
-    try {
-      const { auth }    = await import('@/lib/firebase/config');
-      const { signOut } = await import('firebase/auth');
-      await signOut(auth);
-    } catch (err) {
-      console.error('[publicAuthStore] logout error:', err.message);
-    }
-    await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => {});
-  },
-
-  async refreshToken() {
-    const { user } = get();
-    if (!user) return;
-    try {
-      const { auth }       = await import('@/lib/firebase/config');
-      const { getIdToken } = await import('firebase/auth');
-      if (auth.currentUser) {
-        const token = await getIdToken(auth.currentUser, true);
-        setAuthCookies(user.role, token);
-      }
-    } catch (err) {
-      console.error('[publicAuthStore] refreshToken error:', err.message);
-    }
-  },
-}));
-
-// ─── Shared helpers ───────────────────────────────────────────────────────────
+const ts = (v) => v?.toDate?.()?.toISOString?.() ?? v ?? null;
 
 /**
- * Resolves the full user object from Firestore for a Firebase Auth user.
- * Tries in order: admins → users → workers (fallback for edge cases)
- * NEVER filters by isActive, isVerified, or any other field.
- * Login gate = Firebase Auth only.
- *
- * @param db
- * @param firebaseUser
- * @param {{ doc, getDoc }} helpers
- * @returns {Promise<object|null>}
+ * Normalises a raw role string from Firestore / cookies into one of:
+ * 'admin' | 'superadmin' | 'editor' | 'customer' | 'worker'
  */
-async function resolveUserDoc(db, firebaseUser, { doc, getDoc }) {
-  const uid = firebaseUser.uid;
-
-  // 1. Check admins collection
-  try {
-    const adminSnap = await getDoc(doc(db, 'admins', uid));
-    if (adminSnap.exists()) {
-      const d = adminSnap.data();
-      return {
-        uid,
-        email:    d.email     ?? firebaseUser.email ?? '',
-        name:     d.name      ?? '',
-        role:     normalizeRole(d.role) ?? 'admin',
-        isActive: true,
-      };
-    }
-  } catch (err) {
-    console.warn('[resolveUserDoc] admins read failed:', err.message);
-  }
-
-  // 2. Check users collection (customers and workers)
-  try {
-    const userSnap = await getDoc(doc(db, 'users', uid));
-    if (userSnap.exists()) {
-      const d = userSnap.data();
-      return {
-        uid,
-        email:    d.email     ?? firebaseUser.email ?? '',
-        name:     d.name      ?? '',
-        role:     normalizeRole(d.role),
-        phone:    d.phone     ?? '',
-        avatarUrl: d.avatarUrl ?? '',
-        isActive: d.isActive  ?? true,
-      };
-    }
-  } catch (err) {
-    console.warn('[resolveUserDoc] users read failed:', err.message);
-  }
-
-  // 3. Fallback — check workers collection directly
-  //    This handles the edge case where signup wrote workers/{uid}
-  //    but failed before writing users/{uid}
-  try {
-    const workerSnap = await getDoc(doc(db, 'workers', uid));
-    if (workerSnap.exists()) {
-      const d = workerSnap.data();
-      console.warn(
-        '[resolveUserDoc] Worker found in workers/ but missing from users/ — ' +
-        'this indicates a partial signup failure. uid:', uid
-      );
-      return {
-        uid,
-        email:    d.email ?? firebaseUser.email ?? '',
-        name:     d.name  ?? '',
-        role:     'worker',
-        isActive: true,
-      };
-    }
-  } catch (err) {
-    console.warn('[resolveUserDoc] workers fallback read failed:', err.message);
-  }
-
-  return null;
-}
-
-/**
- * Normalizes role strings to lowercase.
- * Prevents case mismatch bugs like 'Worker' !== 'worker'.
- */
-function normalizeRole(role) {
-  if (!role || typeof role !== 'string') return 'customer';
-  return role.toLowerCase().trim();
+function normalizeRole(raw) {
+  if (!raw) return 'customer';
+  const r = String(raw).toLowerCase().trim();
+  if (['admin', 'superadmin', 'editor'].includes(r)) return r;
+  if (r === 'worker')   return 'worker';
+  return 'customer';
 }
 
 /**
@@ -379,18 +33,453 @@ function normalizeRole(role) {
  */
 function mapAuthError(code) {
   const map = {
-    'auth/invalid-credential':      'Incorrect email or password.',
-    'auth/wrong-password':          'Incorrect password.',
-    'auth/user-not-found':          'No account found with this email.',
-    'auth/invalid-email':           'The email address is not valid.',
-    'auth/user-disabled':           'This account has been disabled. Please contact support.',
-    'auth/too-many-requests':       'Too many failed attempts. Please wait a few minutes and try again.',
-    'auth/network-request-failed':  'Network error. Please check your connection.',
-    'auth/email-already-in-use':    'An account with this email already exists.',
-    'auth/weak-password':           'Password must be at least 8 characters.',
-    'auth/operation-not-allowed':   'This sign-in method is not enabled.',
-    'auth/requires-recent-login':   'Please sign in again to continue.',
-    'auth/popup-closed-by-user':    'Sign-in popup was closed before completing.',
+    'auth/user-not-found':       'No account found with this email.',
+    'auth/wrong-password':       'Incorrect password. Please try again.',
+    'auth/email-already-in-use': 'An account with this email already exists.',
+    'auth/weak-password':        'Password must be at least 8 characters.',
+    'auth/invalid-email':        'Please enter a valid email address.',
+    'auth/too-many-requests':    'Too many attempts. Please wait a moment and try again.',
+    'auth/network-request-failed': 'Network error. Check your connection and try again.',
+    'auth/invalid-credential':   'Incorrect email or password.',
+    'auth/user-disabled':        'This account has been disabled. Contact support.',
+    'auth/popup-closed-by-user': 'Sign-in was cancelled.',
   };
-  return map[code] ?? `Authentication failed (${code ?? 'unknown error'}).`;
+  return map[code] ?? 'Authentication failed. Please try again.';
 }
+
+/**
+ * Sets a browser cookie (read by Next.js middleware for route protection).
+ */
+function setCookie(name, value, maxAgeDays = 7) {
+  if (typeof document === 'undefined') return;
+  const maxAge = maxAgeDays * 24 * 60 * 60;
+  document.cookie = `${name}=${encodeURIComponent(value)}; path=/; max-age=${maxAge}; SameSite=Lax`;
+}
+
+/**
+ * Deletes a browser cookie.
+ */
+function deleteCookie(name) {
+  if (typeof document === 'undefined') return;
+  document.cookie = `${name}=; path=/; max-age=0; SameSite=Lax`;
+}
+
+/**
+ * Resolves a user's Firestore document.
+ * Tries admins/ → users/ → workers/ in order (fallback chain).
+ */
+async function resolveUserDoc(uid) {
+  const { db }          = await import('@/lib/firebase/config');
+  const { doc, getDoc } = await import('firebase/firestore');
+
+  for (const col of ['admins', 'users', 'workers']) {
+    const snap = await getDoc(doc(db, col, uid));
+    if (snap.exists()) {
+      return { collection: col, data: snap.data() };
+    }
+  }
+  return null;
+}
+
+/**
+ * Builds the normalized user object stored in Zustand state.
+ * Includes the location field for Part 4.
+ */
+function buildUserObject(uid, email, firestoreData, role) {
+  const d = firestoreData ?? {};
+  return {
+    uid,
+    email:           email                  ?? d.email          ?? '',
+    name:            d.name                 ?? '',
+    role:            normalizeRole(role     ?? d.role),
+    phone:           d.phone                ?? '',
+    profileImageUrl: d.profileImageUrl      ?? '',
+    avatarUrl:       d.avatarUrl            ?? '',
+    categoryId:      d.categoryId           ?? '',
+    categoryName:    d.categoryName         ?? '',
+    isVerified:      d.isVerified           ?? false,
+    isAvailable:     d.isAvailable          ?? false,
+    ordersCompleted: d.ordersCompleted       ?? 0,
+    // PART 4: location field — lat, lng, address, updatedAt
+    location:        d.location             ?? null,
+    createdAt:       ts(d.createdAt),
+  };
+}
+
+// ─── Where to redirect after login per role ───────────────────────────────────
+
+const ROLE_REDIRECTS = {
+  admin:      '/dashboard',
+  superadmin: '/dashboard',
+  editor:     '/dashboard',
+  worker:     '/worker-dashboard',
+  customer:   '/customer-dashboard',
+};
+
+// ─── Store ────────────────────────────────────────────────────────────────────
+
+export const usePublicAuthStore = create((set, get) => ({
+  user:        null,
+  loading:     true,  // true until Firebase onAuthStateChanged fires
+  initialized: false,
+
+  // ── Initialize auth listener ──────────────────────────────────────────────
+
+  /**
+   * Call once on app mount (e.g. in root layout or _app).
+   * Listens to Firebase Auth state changes and resolves the Firestore profile.
+   */
+  async init() {
+    if (get().initialized) return;
+    set({ initialized: true });
+
+    try {
+      const { auth }          = await import('@/lib/firebase/config');
+      const { onAuthStateChanged } = await import('firebase/auth');
+
+      onAuthStateChanged(auth, async (firebaseUser) => {
+        if (!firebaseUser) {
+          deleteCookie('firebase_session');
+          deleteCookie('user_role');
+          set({ user: null, loading: false });
+          return;
+        }
+
+        try {
+          // Get fresh ID token for the session cookie
+          const token = await firebaseUser.getIdToken();
+
+          const resolved = await resolveUserDoc(firebaseUser.uid);
+          const role     = normalizeRole(resolved?.data?.role);
+          const userObj  = buildUserObject(
+            firebaseUser.uid,
+            firebaseUser.email,
+            resolved?.data ?? {},
+            role,
+          );
+
+          // Set cookies for middleware route protection
+          setCookie('firebase_session', token);
+          setCookie('user_role',        role);
+
+          set({ user: userObj, loading: false });
+        } catch (err) {
+          console.error('[publicAuthStore] onAuthStateChanged resolve:', err.message);
+          set({ user: null, loading: false });
+        }
+      });
+    } catch (err) {
+      console.error('[publicAuthStore] init:', err.message);
+      set({ loading: false });
+    }
+  },
+
+  // ── Customer / Worker login ───────────────────────────────────────────────
+
+  /**
+   * Signs in with email + password.
+   * Rejects admin accounts (they must use /admin/login).
+   * Rejects workers trying to use the customer login (and vice versa) when
+   * expectedRole is provided.
+   *
+   * @param {string}               email
+   * @param {string}               password
+   * @param {'customer'|'worker'}  [expectedRole]
+   * @returns {Promise<{ user: object, redirectTo: string }>}
+   */
+  async login(email, password, expectedRole) {
+    set({ loading: true });
+    try {
+      const { auth }                   = await import('@/lib/firebase/config');
+      const { signInWithEmailAndPassword } = await import('firebase/auth');
+
+      const credential = await signInWithEmailAndPassword(auth, email, password);
+      const token      = await credential.user.getIdToken();
+
+      const resolved = await resolveUserDoc(credential.user.uid);
+      if (!resolved) {
+        throw new Error('Account not found. Please sign up first.');
+      }
+
+      const role    = normalizeRole(resolved.data?.role);
+      const isAdmin = ['admin', 'superadmin', 'editor'].includes(role);
+
+      // Block admin accounts from the public login form
+      if (isAdmin) {
+        throw new Error('Admin accounts must use the Admin Login page.');
+      }
+
+      // Enforce role match when expectedRole is provided
+      if (expectedRole && role !== expectedRole) {
+        const expected = expectedRole === 'worker' ? 'Worker' : 'Customer';
+        throw new Error(
+          `This account is registered as a ${role}. ` +
+          `Please use the ${expected} login page.`,
+        );
+      }
+
+      const userObj = buildUserObject(
+        credential.user.uid,
+        credential.user.email,
+        resolved.data,
+        role,
+      );
+
+      setCookie('firebase_session', token);
+      setCookie('user_role',        role);
+
+      set({ user: userObj, loading: false });
+      return { user: userObj, redirectTo: ROLE_REDIRECTS[role] ?? '/customer-dashboard' };
+    } catch (err) {
+      set({ loading: false });
+      const message = err.code ? mapAuthError(err.code) : err.message;
+      throw new Error(message);
+    }
+  },
+
+  // ── Admin login (separate — used by /admin/login page) ───────────────────
+
+  async adminLogin(email, password) {
+    set({ loading: true });
+    try {
+      const { auth }                   = await import('@/lib/firebase/config');
+      const { signInWithEmailAndPassword } = await import('firebase/auth');
+
+      const credential = await signInWithEmailAndPassword(auth, email, password);
+      const token      = await credential.user.getIdToken();
+
+      const resolved = await resolveUserDoc(credential.user.uid);
+      const role     = normalizeRole(resolved?.data?.role);
+      const isAdmin  = ['admin', 'superadmin', 'editor'].includes(role);
+
+      if (!isAdmin) {
+        throw new Error('Access denied. This login is for admin accounts only.');
+      }
+
+      const userObj = buildUserObject(
+        credential.user.uid,
+        credential.user.email,
+        resolved?.data ?? {},
+        role,
+      );
+
+      setCookie('firebase_session', token);
+      setCookie('user_role',        role);
+
+      set({ user: userObj, loading: false });
+      return { user: userObj, redirectTo: '/dashboard' };
+    } catch (err) {
+      set({ loading: false });
+      const message = err.code ? mapAuthError(err.code) : err.message;
+      throw new Error(message);
+    }
+  },
+
+  // ── Sign up ───────────────────────────────────────────────────────────────
+
+  /**
+   * Creates a new Firebase Auth account and matching Firestore documents.
+   *
+   * For customers : creates users/{uid}
+   * For workers   : creates users/{uid} (base) + workers/{uid} (profile)
+   *
+   * @param {{
+   *   name:         string,
+   *   email:        string,
+   *   password:     string,
+   *   role:         'customer' | 'worker',
+   *   categoryId?:  string,
+   *   categoryName?: string,
+   * }} data
+   * @returns {Promise<{ user: object, redirectTo: string }>}
+   */
+  async signup(data) {
+    set({ loading: true });
+    try {
+      const { auth }                    = await import('@/lib/firebase/config');
+      const { createUserWithEmailAndPassword } = await import('firebase/auth');
+      const { db }                      = await import('@/lib/firebase/config');
+      const { doc, setDoc, Timestamp }  = await import('firebase/firestore');
+
+      const role = normalizeRole(data.role);
+
+      const credential = await createUserWithEmailAndPassword(
+        auth,
+        data.email,
+        data.password,
+      );
+      const token = await credential.user.getIdToken();
+      const uid   = credential.user.uid;
+      const now   = Timestamp.now();
+
+      // Base user document (all roles get one in users/)
+      const userDoc = {
+        uid,
+        name:      data.name,
+        email:     data.email,
+        role,
+        phone:     '',
+        location:  null,
+        isActive:  true,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await setDoc(doc(db, 'users', uid), userDoc);
+
+      // Worker-specific profile document
+      if (role === 'worker') {
+        const workerDoc = {
+          uid,
+          name:            data.name,
+          email:           data.email,
+          role:            'worker',
+          categoryId:      data.categoryId   ?? '',
+          categoryName:    data.categoryName ?? '',
+          bio:             '',
+          skills:          [],
+          location:        null,
+          rating:          0,
+          reviewCount:     0,
+          ordersCompleted: 0,
+          isAvailable:     false,
+          isVerified:      false,
+          pricePerHour:    0,
+          profileImageUrl: '',
+          phone:           '',
+          createdAt:       now,
+          updatedAt:       now,
+        };
+        await setDoc(doc(db, 'workers', uid), workerDoc);
+      }
+
+      const userObj = buildUserObject(uid, data.email, userDoc, role);
+
+      setCookie('firebase_session', token);
+      setCookie('user_role',        role);
+
+      set({ user: userObj, loading: false });
+
+      // Send welcome notification (non-blocking)
+      try {
+        const { createNotification } = await import('@/lib/notifications');
+        await createNotification(uid, 'welcome', { name: data.name }, uid);
+      } catch { /* non-critical */ }
+
+      return { user: userObj, redirectTo: ROLE_REDIRECTS[role] };
+    } catch (err) {
+      set({ loading: false });
+      const message = err.code ? mapAuthError(err.code) : err.message;
+      throw new Error(message);
+    }
+  },
+
+  // ── Logout ────────────────────────────────────────────────────────────────
+
+  async logout() {
+    try {
+      const { auth }    = await import('@/lib/firebase/config');
+      const { signOut } = await import('firebase/auth');
+      await signOut(auth);
+    } catch (err) {
+      console.error('[publicAuthStore] logout:', err.message);
+    } finally {
+      deleteCookie('firebase_session');
+      deleteCookie('user_role');
+      set({ user: null, loading: false });
+    }
+  },
+
+  // ── Password reset ────────────────────────────────────────────────────────
+
+  async sendPasswordReset(email) {
+    const { auth }                  = await import('@/lib/firebase/config');
+    const { sendPasswordResetEmail } = await import('firebase/auth');
+
+    try {
+      await sendPasswordResetEmail(auth, email);
+    } catch (err) {
+      throw new Error(mapAuthError(err.code) ?? err.message);
+    }
+  },
+
+  // ── PART 4: Update user location ─────────────────────────────────────────
+
+  /**
+   * Persists the customer's detected GPS location to their Firestore profile.
+   * Updates local Zustand state immediately so the services page can use it
+   * without waiting for the next onAuthStateChanged event.
+   *
+   * Called automatically by the services page after successful GPS detection.
+   *
+   * @param {number}       lat
+   * @param {number}       lng
+   * @param {string|null}  address  — city name or human-readable area
+   */
+  async updateUserLocation(lat, lng, address = null) {
+    const user = get().user;
+    if (!user?.uid) return;
+
+    const location = {
+      lat,
+      lng,
+      address: address ?? null,
+      // updatedAt added by Firestore Timestamp below
+    };
+
+    try {
+      const { db }                        = await import('@/lib/firebase/config');
+      const { doc, updateDoc, Timestamp } = await import('firebase/firestore');
+
+      const firestoreLocation = { ...location, updatedAt: Timestamp.now() };
+
+      // Determine which collection the user's document lives in
+      const collection =
+        user.role === 'worker'
+          ? 'workers'
+          : ['admin', 'superadmin', 'editor'].includes(user.role)
+          ? 'admins'
+          : 'users';
+
+      await updateDoc(doc(db, collection, user.uid), {
+        location: firestoreLocation,
+      });
+
+      // Update local state immediately — services page reads user.location
+      set((s) => ({
+        user: s.user
+          ? { ...s.user, location: firestoreLocation }
+          : null,
+      }));
+    } catch (err) {
+      // Location save is non-critical — never crash the user experience
+      console.warn('[publicAuthStore] updateUserLocation failed:', err.message);
+    }
+  },
+
+  // ── Refresh user profile from Firestore ──────────────────────────────────
+
+  /**
+   * Re-reads the user's Firestore document and updates local state.
+   * Useful after profile edits (name, profileImageUrl, etc.) to sync the
+   * nav/header without requiring a full page reload.
+   */
+  async refreshUser() {
+    const user = get().user;
+    if (!user?.uid) return;
+
+    try {
+      const resolved = await resolveUserDoc(user.uid);
+      if (!resolved) return;
+
+      const updated = buildUserObject(
+        user.uid,
+        user.email,
+        resolved.data,
+        user.role,
+      );
+      set({ user: updated });
+    } catch (err) {
+      console.error('[publicAuthStore] refreshUser:', err.message);
+    }
+  },
+}));

@@ -242,51 +242,78 @@ export const useContentStore = create(
 
     // ── Categories ────────────────────────────────────────────────────────────
 
-    // ── Subscribe to categories (public + admin) ─────────────────────────────
-    async subscribeCategories() {
-      get()._unsubCategories?.();
-      set({ categoriesLoading: true });
+    // ── Subscribe to categories ────────────────────────────────────────────────
 
-      const { db } = await import('@/lib/firebase/config');
-      const {
-        collection, query, orderBy, onSnapshot,
-      } = await import('firebase/firestore');
+async subscribeCategories() {
+  // Cancel any previous subscription
+  get()._unsubCategories?.();
+  set({ categoriesLoading: true });
 
-      const safetyTimer = setTimeout(
-        () => set({ categoriesLoading: false }),
-        5000,
-      );
+  const { db } = await import('@/lib/firebase/config');
+  const {
+    collection, query, orderBy, onSnapshot,
+  } = await import('firebase/firestore');
 
-      const unsub = onSnapshot(
-        query(collection(db, 'categories'), orderBy('name', 'asc')),
-        (snap) => {
-          clearTimeout(safetyTimer);
-          set({
-            categories: snap.docs.map((d) => ({
+  const safetyTimer = setTimeout(
+    () => set({ categoriesLoading: false }),
+    5000,
+  );
+
+  const unsub = onSnapshot(
+    query(collection(db, 'categories'), orderBy('name', 'asc')),
+    (snap) => {
+      clearTimeout(safetyTimer);
+      set({
+        categories: snap.docs.map((d) => ({
+          id:          d.id,
+          name:        d.data().name        ?? '',
+          description: d.data().description ?? '',
+          icon:        d.data().icon        ?? 'wrench',
+          status:      d.data().status      ?? 'active',
+          createdAt:   d.data().createdAt?.toDate?.()?.toISOString() ?? null,
+        })),
+        categoriesLoading: false,
+      });
+    },
+    async (err) => {
+      clearTimeout(safetyTimer);
+      console.error('[contentStore] subscribeCategories:', err.message);
+      // Fallback: fetch without orderBy
+      try {
+        const { getDocs } = await import('firebase/firestore');
+        const snap = await getDocs(collection(db, 'categories'));
+        set({
+          categories: snap.docs
+            .map((d) => ({
               id:          d.id,
               name:        d.data().name        ?? '',
               description: d.data().description ?? '',
               icon:        d.data().icon        ?? 'wrench',
               status:      d.data().status      ?? 'active',
               createdAt:   d.data().createdAt?.toDate?.()?.toISOString() ?? null,
-            })),
-            categoriesLoading: false,
-          });
-        },
-        (err) => {
-          clearTimeout(safetyTimer);
-          console.error('[contentStore] subscribeCategories:', err.message);
-          set({ categoriesLoading: false });
-        },
-      );
-
-      set({ _unsubCategories: () => { unsub(); clearTimeout(safetyTimer); } });
+            }))
+            .sort((a, b) => a.name.localeCompare(b.name)),
+          categoriesLoading: false,
+        });
+      } catch (fallbackErr) {
+        console.error('[contentStore] categories fallback failed:', fallbackErr.message);
+        set({ categoriesLoading: false });
+      }
     },
+  );
 
-    unsubscribeCategories() {
-      get()._unsubCategories?.();
-      set({ _unsubCategories: null });
+  set({
+    _unsubCategories: () => {
+      unsub();
+      clearTimeout(safetyTimer);
     },
+  });
+},
+
+unsubscribeCategories() {
+  get()._unsubCategories?.();
+  set({ _unsubCategories: null });
+},
 
     async createCategory(data) {
       const { getAdapter } = await import('@/lib/adapters/index');
