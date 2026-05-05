@@ -28,9 +28,8 @@ function StarRating({ rating = 0 }) {
   );
 }
 
-// ── Avatar — plain background, no blue gradient ───────────────────────────────
 function Avatar({ url, name, size = 'md' }) {
-  const sz = size === 'lg' ? 'w-16 h-16' : 'w-12 h-12';
+  const sz = size === 'lg' ? 'w-16 h-16 text-2xl' : 'w-12 h-12 text-lg';
   return (
     <div
       className={`${sz} rounded-2xl overflow-hidden bg-gray-100 border border-gray-200
@@ -41,14 +40,11 @@ function Avatar({ url, name, size = 'md' }) {
           src={url}
           alt={name}
           className="w-full h-full object-cover"
-          onError={(e) => {
-            e.currentTarget.style.display = 'none';
-          }}
+          onError={(e) => { e.currentTarget.style.display = 'none'; }}
         />
       ) : (
-        /* Plain initialled placeholder — no blue gradient */
         <div className="w-full h-full flex items-center justify-center bg-blue-50
-                        text-blue-600 font-bold text-xl">
+                        text-blue-600 font-bold">
           {(name || 'W')[0].toUpperCase()}
         </div>
       )}
@@ -56,10 +52,9 @@ function Avatar({ url, name, size = 'md' }) {
   );
 }
 
-// ── Compact (dashboard list) ──────────────────────────────────────────────────
-function CompactWorkerCard({ worker, onBook }) {
-  const hasDistance =
-    isFinite(worker.distance) && worker.distance !== Infinity;
+// ── Compact (dashboard) ───────────────────────────────────────────────────────
+function CompactWorkerCard({ worker, onBook, onChat }) {
+  const hasDistance = isFinite(worker.distance) && worker.distance !== Infinity;
 
   return (
     <Link
@@ -100,9 +95,8 @@ function CompactWorkerCard({ worker, onBook }) {
 }
 
 // ── Full card (services page) ─────────────────────────────────────────────────
-function FullWorkerCard({ worker, onBook }) {
-  const hasDistance =
-    isFinite(worker.distance) && worker.distance !== Infinity;
+function FullWorkerCard({ worker, onBook, onChat }) {
+  const hasDistance = isFinite(worker.distance) && worker.distance !== Infinity;
 
   const { finalPrice, surchargePercent } =
     hasDistance && (worker.pricePerHour ?? 0) > 0
@@ -114,7 +108,7 @@ function FullWorkerCard({ worker, onBook }) {
       className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden
                  hover:shadow-lg hover:-translate-y-1 transition-all duration-200"
     >
-      {/* Card header — white, no gradient */}
+      {/* Header — white, no gradient */}
       <div className="p-5 flex items-start gap-4">
         <Avatar url={worker.profileImageUrl} name={worker.name} size="lg" />
 
@@ -169,11 +163,9 @@ function FullWorkerCard({ worker, onBook }) {
       {(worker.skills?.length ?? 0) > 0 && (
         <div className="px-5 pb-3 flex flex-wrap gap-1.5">
           {worker.skills.slice(0, 3).map((skill) => (
-            <span
-              key={skill}
-              className="px-2 py-0.5 rounded-lg bg-gray-100 text-gray-600
-                         text-xs font-medium"
-            >
+            <span key={skill}
+                  className="px-2 py-0.5 rounded-lg bg-gray-100 text-gray-600
+                             text-xs font-medium">
               {skill}
             </span>
           ))}
@@ -185,49 +177,68 @@ function FullWorkerCard({ worker, onBook }) {
         </div>
       )}
 
-      {/* Price + actions */}
-      <div className="px-5 py-4 border-t border-gray-100 flex items-center
-                      justify-between gap-3">
-        <div>
-          {(worker.pricePerHour ?? 0) > 0 ? (
-            <>
-              <p className="font-bold text-gray-900">
-                Starting from{' '}
-                <span className="text-blue-600">{formatPrice(finalPrice)}</span>
-              </p>
-              {surchargePercent > 0 && (
-                <p className="text-xs text-amber-600">
-                  +{surchargePercent}% travel surcharge
+      {/* Price + Actions */}
+      <div className="px-5 py-4 border-t border-gray-100">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div>
+            {(worker.pricePerHour ?? 0) > 0 ? (
+              <>
+                <p className="font-bold text-gray-900">
+                  Starting from{' '}
+                  <span className="text-blue-600">{formatPrice(finalPrice)}</span>
                 </p>
-              )}
-              <p className="text-xs text-gray-400">
-                Price may vary based on work
-              </p>
-            </>
-          ) : (
-            <p className="text-sm text-gray-400">Price on request</p>
-          )}
-        </div>
+                {surchargePercent > 0 && (
+                  <p className="text-xs text-amber-600">
+                    +{surchargePercent}% travel surcharge
+                  </p>
+                )}
+                <p className="text-xs text-gray-400">
+                  Price may vary based on work
+                </p>
+              </>
+            ) : (
+              <p className="text-sm text-gray-400">Price on request</p>
+            )}
+          </div>
 
-        <div className="flex gap-2 shrink-0">
-          <Link
-            href={`/worker/${worker.id}`}
-            className="px-3 py-2 rounded-xl border border-gray-200 text-gray-600
-                       text-sm font-medium hover:border-gray-300 transition-colors"
-          >
-            View
-          </Link>
-          <button
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              onBook?.(worker);
-            }}
-            className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white
-                       text-sm font-semibold transition-colors"
-          >
-            Book
-          </button>
+          <div className="flex gap-2 shrink-0">
+            {/* View profile */}
+            <Link
+              href={`/worker/${worker.id}`}
+              className="px-3 py-2 rounded-xl border border-gray-200 text-gray-600
+                         text-sm font-medium hover:border-gray-300 transition-colors"
+            >
+              View
+            </Link>
+
+            {/* Chat */}
+            {onChat && (
+              <button
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onChat(worker);
+                }}
+                className="px-3 py-2 rounded-xl border-2 border-blue-200 text-blue-600
+                           text-sm font-semibold hover:bg-blue-50 transition-colors"
+              >
+                Chat
+              </button>
+            )}
+
+            {/* Book */}
+            <button
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onBook?.(worker);
+              }}
+              className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white
+                         text-sm font-semibold transition-colors"
+            >
+              Book
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -235,9 +246,9 @@ function FullWorkerCard({ worker, onBook }) {
 }
 
 // ── Export ────────────────────────────────────────────────────────────────────
-function WorkerCard({ worker, compact = false, onBook }) {
-  if (compact) return <CompactWorkerCard worker={worker} onBook={onBook} />;
-  return <FullWorkerCard worker={worker} onBook={onBook} />;
+function WorkerCard({ worker, compact = false, onBook, onChat }) {
+  if (compact) return <CompactWorkerCard worker={worker} onBook={onBook} onChat={onChat} />;
+  return <FullWorkerCard worker={worker} onBook={onBook} onChat={onChat} />;
 }
 
 export default React.memo(WorkerCard, (prev, next) =>

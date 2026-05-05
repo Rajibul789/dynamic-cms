@@ -73,10 +73,26 @@
   ]
 },
 {
+  "collectionGroup": "notifications",
+  "queryScope": "COLLECTION",
+  "fields": [
+    { "fieldPath": "userId",    "order": "ASCENDING"  },
+    { "fieldPath": "createdAt", "order": "DESCENDING" }
+  ]
+},
+{
+  "collectionGroup": "notifications",
+  "queryScope": "COLLECTION",
+  "fields": [
+    { "fieldPath": "userId",  "order": "ASCENDING" },
+    { "fieldPath": "isRead",  "order": "ASCENDING" }
+  ]
+},
+{
   "collectionGroup": "reviews",
   "queryScope": "COLLECTION",
   "fields": [
-    { "fieldPath": "workerId",  "order": "ASCENDING" },
+    { "fieldPath": "workerId",  "order": "ASCENDING"  },
     { "fieldPath": "createdAt", "order": "DESCENDING" }
   ]
 },
@@ -86,23 +102,6 @@
   "fields": [
     { "fieldPath": "bookingId",  "order": "ASCENDING" },
     { "fieldPath": "customerId", "order": "ASCENDING" }
-  ]
-},
-{
-  "collectionGroup": "notifications",
-  "queryScope": "COLLECTION",
-  "fields": [
-    { "fieldPath": "userId",    "order": "ASCENDING" },
-    { "fieldPath": "createdAt", "order": "DESCENDING" }
-  ]
-},
-{
-  "collectionGroup": "notifications",
-  "queryScope": "COLLECTION",
-  "fields": [
-    { "fieldPath": "userId", "order": "ASCENDING" },
-    { "fieldPath": "isRead", "order": "ASCENDING" },
-    { "fieldPath": "createdAt", "order": "DESCENDING" }
   ]
 },
 {

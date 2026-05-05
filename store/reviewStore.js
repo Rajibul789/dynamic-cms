@@ -1,46 +1,65 @@
-import { create }            from 'zustand';
-import { createNotification } from '@/lib/notifications';
+import { create } from 'zustand';
+
+const ts = (v) => v?.toDate?.()?.toISOString?.() ?? v ?? null;
+
+function normalizeReview(docSnap) {
+  const d = docSnap.data();
+  return {
+    id:           docSnap.id,
+    workerId:     d.workerId     ?? '',
+    customerId:   d.customerId   ?? '',
+    customerName: d.customerName ?? 'Anonymous',
+    bookingId:    d.bookingId    ?? '',
+    rating:       d.rating       ?? 0,
+    comment:      d.comment      ?? '',
+    createdAt:    ts(d.createdAt),
+  };
+}
 
 export const useReviewStore = create((set, get) => ({
+  // Reviews for the currently viewed worker profile
   workerReviews:        [],
   workerReviewsLoading: false,
-  _cachedWorkerId:      null,
 
-  // ── Fetch reviews for a worker ───────────────────────────────────────────
+  // ── Fetch reviews for a worker (public profile page) ──────────────────────
 
   async fetchWorkerReviews(workerId) {
-    // Skip if already loaded for this worker
-    if (get()._cachedWorkerId === workerId && get().workerReviews.length > 0) return;
+    if (!workerId) return;
+    set({ workerReviewsLoading: true, workerReviews: [] });
 
-    set({ workerReviewsLoading: true, _cachedWorkerId: workerId });
     try {
       const { db } = await import('@/lib/firebase/config');
-      const { collection, query, where, orderBy, getDocs } =
-        await import('firebase/firestore');
+      const {
+        collection, query, where, orderBy, getDocs,
+      } = await import('firebase/firestore');
 
-      const snap = await getDocs(
-        query(
-          collection(db, 'reviews'),
-          where('workerId', '==', workerId),
-          orderBy('createdAt', 'desc'),
-        ),
-      );
-
-      set({
-        workerReviews: snap.docs.map((d) => {
-          const data = d.data();
-          return {
-            id:           d.id,
-            workerId:     data.workerId,
-            customerId:   data.customerId,
-            customerName: data.customerName ?? 'Anonymous',
-            bookingId:    data.bookingId,
-            rating:       data.rating,
-            comment:      data.comment ?? '',
-            createdAt:    data.createdAt?.toDate?.()?.toISOString() ?? null,
-          };
-        }),
-      });
+      try {
+        // Primary: with orderBy (requires composite index)
+        const snap = await getDocs(
+          query(
+            collection(db, 'reviews'),
+            where('workerId',  '==', workerId),
+            orderBy('createdAt', 'desc'),
+          ),
+        );
+        set({ workerReviews: snap.docs.map(normalizeReview) });
+      } catch (indexErr) {
+        // Fallback: no orderBy, sort client-side
+        console.warn(
+          '[reviewStore] fetchWorkerReviews — index missing, using fallback.',
+          indexErr.message,
+        );
+        const snap = await getDocs(
+          query(
+            collection(db, 'reviews'),
+            where('workerId', '==', workerId),
+          ),
+        );
+        const reviews = snap.docs
+          .map(normalizeReview)
+          .sort((a, b) => new Date(b.createdAt ?? 0) - new Date(a.createdAt ?? 0));
+        set({ workerReviews: reviews });
+      }
     } catch (err) {
       console.error('[reviewStore] fetchWorkerReviews:', err.message);
     } finally {
@@ -48,113 +67,83 @@ export const useReviewStore = create((set, get) => ({
     }
   },
 
-  // ── Submit a review ──────────────────────────────────────────────────────
+  // ── Submit a review after job completion ──────────────────────────────────
 
   /**
-   * Submits a review and atomically updates the worker's rating average.
-   *
-   * Uses a Firestore transaction to:
-   *   1. Verify this booking has not already been reviewed
-   *   2. Add the review document
-   *   3. Update workers/{workerId}.rating and .reviewCount
-   *
-   * All three happen atomically — if any step fails, none are committed.
-   *
    * @param {{
    *   workerId:     string,
    *   customerId:   string,
    *   customerName: string,
    *   bookingId:    string,
-   *   rating:       number,  — 1-5
+   *   rating:       number,   — 1–5
    *   comment:      string,
    * }} data
-   * @returns {Promise<string>} newReviewId
    */
-  async submitReview(data) {
+  async submitReview({ workerId, customerId, customerName, bookingId, rating, comment }) {
     const { db } = await import('@/lib/firebase/config');
     const {
-      collection, doc, addDoc, query, where, getDocs,
-      runTransaction, Timestamp,
+      doc, collection, addDoc, runTransaction,
+      query, where, getDocs, Timestamp,
     } = await import('firebase/firestore');
 
-    // Guard: check for existing review on this booking
-    const existingSnap = await getDocs(
+    // Guard: one review per booking per customer
+    const existing = await getDocs(
       query(
         collection(db, 'reviews'),
-        where('bookingId',  '==', data.bookingId),
-        where('customerId', '==', data.customerId),
+        where('bookingId',   '==', bookingId),
+        where('customerId',  '==', customerId),
       ),
     );
-
-    if (!existingSnap.empty) {
-      throw new Error('You have already submitted a review for this booking.');
+    if (!existing.empty) {
+      throw new Error('You have already reviewed this booking.');
     }
 
-    const workerRef   = doc(db, 'workers', data.workerId);
-    const reviewColRef = collection(db, 'reviews');
+    const now = Timestamp.now();
 
-    // Atomic transaction: add review + update worker rating simultaneously
-    const newReviewId = await runTransaction(db, async (transaction) => {
-      const workerSnap = await transaction.get(workerRef);
-      if (!workerSnap.exists()) throw new Error('Worker not found.');
+    // Write the review document
+    const reviewRef = await addDoc(collection(db, 'reviews'), {
+      workerId,
+      customerId,
+      customerName,
+      bookingId,
+      rating:    Math.max(1, Math.min(5, rating)),
+      comment:   comment?.trim() ?? '',
+      createdAt: now,
+    });
 
-      const workerData    = workerSnap.data();
-      const currentCount  = workerData.reviewCount ?? 0;
-      const currentRating = workerData.rating       ?? 0;
+    // Atomically recalculate and persist the worker's average rating
+    const workerRef = doc(db, 'workers', workerId);
 
-      // Rolling average formula: newRating = (oldRating * oldCount + newRating) / newCount
-      const newCount  = currentCount + 1;
+    await runTransaction(db, async (transaction) => {
+      const snap = await transaction.get(workerRef);
+      if (!snap.exists()) return;
+
+      const data      = snap.data();
+      const oldCount  = data.reviewCount ?? 0;
+      const oldRating = data.rating      ?? 0;
+      const newCount  = oldCount + 1;
+
+      // Incremental average: newAvg = (oldAvg * oldCount + newRating) / newCount
       const newRating = parseFloat(
-        ((currentRating * currentCount + data.rating) / newCount).toFixed(2),
+        ((oldRating * oldCount + rating) / newCount).toFixed(2),
       );
 
-      // Create the review document reference (addDoc equivalent inside transaction)
-      const reviewRef = doc(reviewColRef);
-      transaction.set(reviewRef, {
-        workerId:     data.workerId,
-        customerId:   data.customerId,
-        customerName: data.customerName,
-        bookingId:    data.bookingId,
-        rating:       data.rating,
-        comment:      data.comment ?? '',
-        createdAt:    Timestamp.now(),
-      });
-
-      // Update worker's rolling average
       transaction.update(workerRef, {
         rating:      newRating,
         reviewCount: newCount,
-        updatedAt:   Timestamp.now(),
+        updatedAt:   now,
       });
-
-      return reviewRef.id;
     });
 
-    // Notify the worker (non-blocking — outside the transaction)
+    // Notify the worker (non-blocking)
+    const { createNotification } = await import('@/lib/notifications');
     await createNotification(
-      data.workerId,
+      workerId,
       'review_received',
-      { rating: data.rating, comment: data.comment },
-      newReviewId,
+      { customerName, rating, workerId },
+      reviewRef.id,
     );
 
-    // Optimistically add to local list
-    set((s) => ({
-      workerReviews: [
-        {
-          id:           newReviewId,
-          workerId:     data.workerId,
-          customerId:   data.customerId,
-          customerName: data.customerName,
-          bookingId:    data.bookingId,
-          rating:       data.rating,
-          comment:      data.comment ?? '',
-          createdAt:    new Date().toISOString(),
-        },
-        ...s.workerReviews,
-      ],
-    }));
-
-    return newReviewId;
+    return reviewRef.id;
   },
 }));
