@@ -45,36 +45,30 @@ function normalizeUser(docSnap) {
 }
 
 export const useUserStore = create((set, get) => ({
+
   // ── State ─────────────────────────────────────────────────────────────────
 
-  // Public-facing available workers (real-time)
   publicWorkers:        [],
   publicWorkersLoading: false,
   _unsubPublicWorkers:  null,
 
-  // Admin: all workers
   allWorkers:        [],
   allWorkersLoading: false,
 
-  // Admin: all users
   allUsers:        [],
   allUsersLoading: false,
 
   // ── Public: subscribe to available workers ────────────────────────────────
 
-  /**
-   * Subscribes to available workers in real-time.
-   * Falls back to a simple getDocs query when the composite index
-   * (isAvailable + rating) has not been deployed yet.
-   */
   async subscribePublicWorkers() {
-    // Cancel any previous subscription first
+    // Always cancel any previous subscription first
     get()._unsubPublicWorkers?.();
     set({ publicWorkersLoading: true });
 
     const { db } = await import('@/lib/firebase/config');
     const {
-      collection, query, where, orderBy, onSnapshot, getDocs,
+      collection, query, where, orderBy,
+      onSnapshot, getDocs,
     } = await import('firebase/firestore');
 
     const safetyTimer = setTimeout(
@@ -103,10 +97,9 @@ export const useUserStore = create((set, get) => ({
         clearTimeout(safetyTimer);
         console.error(
           '[userStore] subscribePublicWorkers — composite index missing.\n' +
-          'Run: firebase deploy --only firestore:indexes\n',
+          'Fix: firebase deploy --only firestore:indexes\n',
           err.message,
         );
-        // Fallback: query without orderBy then sort client-side
         usedFallback = true;
         try {
           const snap = await getDocs(
@@ -115,10 +108,12 @@ export const useUserStore = create((set, get) => ({
               where('isAvailable', '==', true),
             ),
           );
-          const workers = snap.docs
-            .map(normalizeWorker)
-            .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
-          set({ publicWorkers: workers, publicWorkersLoading: false });
+          set({
+            publicWorkers: snap.docs
+              .map(normalizeWorker)
+              .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0)),
+            publicWorkersLoading: false,
+          });
         } catch (fallbackErr) {
           console.error('[userStore] fallback failed:', fallbackErr.message);
           set({ publicWorkersLoading: false });
@@ -134,11 +129,7 @@ export const useUserStore = create((set, get) => ({
     });
   },
 
-  /**
-   * BUG FIX: This function was missing from the deployed store,
-   * causing "TypeError: unsubscribePublicWorkers is not a function"
-   * in app/(public)/services/page.jsx.
-   */
+  // ── THIS IS THE FUNCTION THAT WAS MISSING ────────────────────────────────
   unsubscribePublicWorkers() {
     get()._unsubPublicWorkers?.();
     set({ _unsubPublicWorkers: null });
@@ -150,7 +141,8 @@ export const useUserStore = create((set, get) => ({
     set({ allWorkersLoading: true });
     try {
       const { db } = await import('@/lib/firebase/config');
-      const { collection, query, orderBy, getDocs } = await import('firebase/firestore');
+      const { collection, query, orderBy, getDocs } =
+        await import('firebase/firestore');
       const snap = await getDocs(
         query(collection(db, 'workers'), orderBy('createdAt', 'desc')),
       );
@@ -164,12 +156,6 @@ export const useUserStore = create((set, get) => ({
 
   // ── Admin: manually verify a worker ──────────────────────────────────────
 
-  /**
-   * Grants the verified badge.
-   * Verification = trust badge only.
-   * Does NOT affect login, availability, or booking ability.
-   * Auto-verification also happens after 999 completed orders (bookingStore).
-   */
   async verifyWorker(workerId) {
     const { db }                        = await import('@/lib/firebase/config');
     const { doc, updateDoc, Timestamp } = await import('firebase/firestore');
@@ -179,14 +165,12 @@ export const useUserStore = create((set, get) => ({
       updatedAt:  Timestamp.now(),
     });
 
-    // Optimistic local state update
     set((s) => ({
       allWorkers: s.allWorkers.map((w) =>
         w.id === workerId ? { ...w, isVerified: true } : w,
       ),
     }));
 
-    // Notify the worker
     const { createNotification } = await import('@/lib/notifications');
     await createNotification(workerId, 'worker_verified', {}, workerId);
   },
@@ -206,7 +190,6 @@ export const useUserStore = create((set, get) => ({
       allWorkers: s.allWorkers.map((w) =>
         w.id === workerId ? { ...w, isAvailable } : w,
       ),
-      // Remove from public list immediately if made unavailable
       publicWorkers: isAvailable
         ? s.publicWorkers
         : s.publicWorkers.filter((w) => w.id !== workerId),
@@ -219,7 +202,8 @@ export const useUserStore = create((set, get) => ({
     set({ allUsersLoading: true });
     try {
       const { db } = await import('@/lib/firebase/config');
-      const { collection, query, orderBy, getDocs } = await import('firebase/firestore');
+      const { collection, query, orderBy, getDocs } =
+        await import('firebase/firestore');
       const snap = await getDocs(
         query(collection(db, 'users'), orderBy('createdAt', 'desc')),
       );
@@ -231,7 +215,7 @@ export const useUserStore = create((set, get) => ({
     }
   },
 
-  // ── Admin: enable / disable user account ─────────────────────────────────
+  // ── Admin: enable / disable user ──────────────────────────────────────────
 
   async setUserActive(userId, isActive) {
     const { db }             = await import('@/lib/firebase/config');
@@ -252,7 +236,7 @@ export const useUserStore = create((set, get) => ({
     const { db }                        = await import('@/lib/firebase/config');
     const { doc, updateDoc, Timestamp } = await import('firebase/firestore');
 
-    // Never allow uid / userId / email to be changed via this method
+    // Never allow uid / email to be changed via this method
     const { uid, userId, email, ...safeData } = data;
 
     await updateDoc(doc(db, 'workers', workerId), {
@@ -261,7 +245,7 @@ export const useUserStore = create((set, get) => ({
     });
   },
 
-  // ── Worker: read own profile ──────────────────────────────────────────────
+  // ── Worker: get own profile ───────────────────────────────────────────────
 
   async getWorkerProfile(workerId) {
     const { db }          = await import('@/lib/firebase/config');

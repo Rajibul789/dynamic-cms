@@ -3,43 +3,58 @@
 import { useEffect }          from 'react';
 import { useRouter }          from 'next/navigation';
 import { usePublicAuthStore } from '@/store/publicAuthStore';
+import LoadingSpinner         from '@/components/shared/LoadingSpinner';
 
 export default function CustomerLayout({ children }) {
-  const router = useRouter();
-  const { user, isLoading, initialize } = usePublicAuthStore();
+  const { user, loading, init } = usePublicAuthStore();
+  const router                  = useRouter();
 
+  /**
+   * FIX: Call init() (correct method name), not initialize().
+   * init() sets up the Firebase onAuthStateChanged listener which
+   * populates the user object and sets loading = false.
+   */
   useEffect(() => {
-    initialize();
+    init();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (isLoading) return;
+    if (loading) return;
+
     if (!user) {
-      router.replace('/auth/login?redirect=/customer-dashboard');
+      router.replace('/auth/login');
       return;
     }
-    if (user.role !== 'customer') {
-      const redirects = {
-        admin: '/dashboard', superadmin: '/dashboard', editor: '/dashboard',
-        worker: '/worker-dashboard',
-      };
-      router.replace(redirects[user.role] ?? '/auth/login');
-    }
-  }, [isLoading, user, router]);
 
-  if (isLoading) {
+    if (user.role !== 'customer') {
+      const destinations = {
+        admin:      '/dashboard',
+        superadmin: '/dashboard',
+        editor:     '/dashboard',
+        worker:     '/worker-dashboard',
+      };
+      router.replace(destinations[user.role] ?? '/auth/login');
+    }
+  }, [user, loading]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (loading) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="w-10 h-10 border-4 border-blue-200 border-t-blue-600
-                        rounded-full animate-spin" />
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <LoadingSpinner size="lg" label="Loading…" />
       </div>
     );
   }
 
-  if (!user || user.role !== 'customer') return null;
+  if (!user || user.role !== 'customer') {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <LoadingSpinner size="lg" label="Redirecting…" />
+      </div>
+    );
+  }
 
   return (
-    <div className="min-h-screen bg-gray-50 text-gray-900">
+    <div className="min-h-screen bg-gray-50">
       {children}
     </div>
   );
