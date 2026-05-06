@@ -31,10 +31,8 @@ function StarRating({ rating = 0 }) {
 function Avatar({ url, name, size = 'md' }) {
   const sz = size === 'lg' ? 'w-16 h-16 text-2xl' : 'w-12 h-12 text-lg';
   return (
-    <div
-      className={`${sz} rounded-2xl overflow-hidden bg-gray-100 border border-gray-200
-                  shrink-0 flex items-center justify-center`}
-    >
+    <div className={`${sz} rounded-2xl overflow-hidden bg-gray-100 border
+                     border-gray-200 shrink-0 flex items-center justify-center`}>
       {url ? (
         <img
           src={url}
@@ -43,8 +41,8 @@ function Avatar({ url, name, size = 'md' }) {
           onError={(e) => { e.currentTarget.style.display = 'none'; }}
         />
       ) : (
-        <div className="w-full h-full flex items-center justify-center bg-blue-50
-                        text-blue-600 font-bold">
+        <div className="w-full h-full flex items-center justify-center
+                        bg-blue-50 text-blue-600 font-bold">
           {(name || 'W')[0].toUpperCase()}
         </div>
       )}
@@ -52,7 +50,8 @@ function Avatar({ url, name, size = 'md' }) {
   );
 }
 
-// ── Compact (dashboard) ───────────────────────────────────────────────────────
+// ── Compact (dashboard list) ──────────────────────────────────────────────────
+
 function CompactWorkerCard({ worker, onBook, onChat }) {
   const hasDistance = isFinite(worker.distance) && worker.distance !== Infinity;
 
@@ -75,7 +74,15 @@ function CompactWorkerCard({ worker, onBook, onChat }) {
           )}
         </div>
         <p className="text-gray-400 text-xs truncate">{worker.categoryName}</p>
-        <StarRating rating={worker.rating} />
+        <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+          <StarRating rating={worker.rating} />
+          {/* Part 6: Experience years */}
+          {(worker.experienceYears ?? 0) > 0 && (
+            <span className="text-xs text-gray-400">
+              {worker.experienceYears}yr exp
+            </span>
+          )}
+        </div>
       </div>
 
       <div className="text-right shrink-0">
@@ -95,6 +102,7 @@ function CompactWorkerCard({ worker, onBook, onChat }) {
 }
 
 // ── Full card (services page) ─────────────────────────────────────────────────
+
 function FullWorkerCard({ worker, onBook, onChat }) {
   const hasDistance = isFinite(worker.distance) && worker.distance !== Infinity;
 
@@ -104,11 +112,10 @@ function FullWorkerCard({ worker, onBook, onChat }) {
       : { finalPrice: worker.pricePerHour ?? 0, surchargePercent: 0 };
 
   return (
-    <div
-      className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden
-                 hover:shadow-lg hover:-translate-y-1 transition-all duration-200"
-    >
-      {/* Header — white, no gradient */}
+    <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden
+                    hover:shadow-lg hover:-translate-y-1 transition-all duration-200">
+
+      {/* Card header — white, no gradient */}
       <div className="p-5 flex items-start gap-4">
         <Avatar url={worker.profileImageUrl} name={worker.name} size="lg" />
 
@@ -129,7 +136,6 @@ function FullWorkerCard({ worker, onBook, onChat }) {
               </div>
               <p className="text-gray-500 text-sm">{worker.categoryName}</p>
             </div>
-
             {hasDistance && (
               <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-600
                                text-xs font-semibold shrink-0">
@@ -138,7 +144,8 @@ function FullWorkerCard({ worker, onBook, onChat }) {
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 mt-1.5">
+          {/* Rating + experience */}
+          <div className="flex items-center gap-2 mt-1.5 flex-wrap">
             <StarRating rating={worker.rating ?? 0} />
             <span className="text-gray-700 font-semibold text-xs">
               {(worker.rating ?? 0).toFixed(1)}
@@ -146,9 +153,31 @@ function FullWorkerCard({ worker, onBook, onChat }) {
             <span className="text-gray-400 text-xs">
               ({worker.reviewCount ?? 0})
             </span>
+
+            {/* Part 6: Experience badge */}
+            {(worker.experienceYears ?? 0) > 0 && (
+              <span className="flex items-center gap-1 px-2 py-0.5 rounded-full
+                               bg-gray-100 text-gray-600 text-xs font-medium">
+                <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24"
+                     stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round"
+                    d="M20.25 14.15v4.25c0 1.094-.787 2.036-1.872 2.18-2.087.277-4.216.42-6.378.42s-4.291-.143-6.378-.42c-1.085-.144-1.872-1.086-1.872-2.18v-4.25m16.5 0a2.18 2.18 0 00.75-1.661V8.706c0-1.081-.768-2.015-1.837-2.175a48.114 48.114 0 00-3.413-.387m4.5 8.006c-.194.165-.42.295-.673.38A23.978 23.978 0 0112 15.75c-2.648 0-5.195-.429-7.577-1.22a2.016 2.016 0 01-.673-.38m0 0A2.18 2.18 0 013 12.489V8.706c0-1.081.768-2.015 1.837-2.175a48.111 48.111 0 013.413-.387m7.5 0V5.25A2.25 2.25 0 0013.5 3h-3a2.25 2.25 0 00-2.25 2.25v.894m7.5 0a48.667 48.667 0 00-7.5 0M12 12.75h.008v.008H12v-.008z" />
+                </svg>
+                {worker.experienceYears}yr exp
+              </span>
+            )}
           </div>
         </div>
       </div>
+
+      {/* Experience description (Part 6) */}
+      {worker.experienceDesc && (
+        <div className="px-5 pb-2">
+          <p className="text-gray-500 text-xs leading-relaxed italic line-clamp-2">
+            "{worker.experienceDesc}"
+          </p>
+        </div>
+      )}
 
       {/* Bio */}
       {worker.bio && (
@@ -177,7 +206,7 @@ function FullWorkerCard({ worker, onBook, onChat }) {
         </div>
       )}
 
-      {/* Price + Actions */}
+      {/* Price + actions */}
       <div className="px-5 py-4 border-t border-gray-100">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div>
@@ -192,9 +221,7 @@ function FullWorkerCard({ worker, onBook, onChat }) {
                     +{surchargePercent}% travel surcharge
                   </p>
                 )}
-                <p className="text-xs text-gray-400">
-                  Price may vary based on work
-                </p>
+                <p className="text-xs text-gray-400">Price may vary based on work</p>
               </>
             ) : (
               <p className="text-sm text-gray-400">Price on request</p>
@@ -202,7 +229,6 @@ function FullWorkerCard({ worker, onBook, onChat }) {
           </div>
 
           <div className="flex gap-2 shrink-0">
-            {/* View profile */}
             <Link
               href={`/worker/${worker.id}`}
               className="px-3 py-2 rounded-xl border border-gray-200 text-gray-600
@@ -210,29 +236,17 @@ function FullWorkerCard({ worker, onBook, onChat }) {
             >
               View
             </Link>
-
-            {/* Chat */}
             {onChat && (
               <button
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  onChat(worker);
-                }}
+                onClick={(e) => { e.preventDefault(); e.stopPropagation(); onChat(worker); }}
                 className="px-3 py-2 rounded-xl border-2 border-blue-200 text-blue-600
                            text-sm font-semibold hover:bg-blue-50 transition-colors"
               >
                 Chat
               </button>
             )}
-
-            {/* Book */}
             <button
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                onBook?.(worker);
-              }}
+              onClick={(e) => { e.preventDefault(); e.stopPropagation(); onBook?.(worker); }}
               className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white
                          text-sm font-semibold transition-colors"
             >
@@ -246,6 +260,7 @@ function FullWorkerCard({ worker, onBook, onChat }) {
 }
 
 // ── Export ────────────────────────────────────────────────────────────────────
+
 function WorkerCard({ worker, compact = false, onBook, onChat }) {
   if (compact) return <CompactWorkerCard worker={worker} onBook={onBook} onChat={onChat} />;
   return <FullWorkerCard worker={worker} onBook={onBook} onChat={onChat} />;

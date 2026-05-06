@@ -338,12 +338,11 @@ export default function CustomerBookingsPage() {
         </div>
       )}
 
-      {/* Review modal */}
+      {/* Standalone ReviewModal */}
       {reviewTarget && (
         <ReviewModal
           booking={reviewTarget}
           onClose={() => setReviewTarget(null)}
-          onSubmit={handleReview}
         />
       )}
     </div>

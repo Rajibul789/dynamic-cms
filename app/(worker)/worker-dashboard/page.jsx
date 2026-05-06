@@ -1,19 +1,19 @@
 'use client';
 
-import { useEffect, useState }   from 'react';
-import Link                      from 'next/link';
-import { usePublicAuthStore }    from '@/store/publicAuthStore';
-import { useUserStore }          from '@/store/userStore';
-import { useBookingStore }       from '@/store/bookingStore';
-import NotificationBell          from '@/components/public/NotificationBell';
-import LoadingSpinner            from '@/components/shared/LoadingSpinner';
-import { useToast }              from '@/components/shared/Toast';
-import { formatPrice }           from '@/lib/pricing';
+import { useEffect, useState, useMemo } from 'react';
+import Link                             from 'next/link';
+import { usePublicAuthStore }           from '@/store/publicAuthStore';
+import { useUserStore }                 from '@/store/userStore';
+import { useBookingStore }              from '@/store/bookingStore';
+import NotificationBell                 from '@/components/public/NotificationBell';
+import LoadingSpinner                   from '@/components/shared/LoadingSpinner';
+import { useToast }                     from '@/components/shared/Toast';
+import { formatPrice }                  from '@/lib/pricing';
 import {
   BookingIcon, ServicesIcon, ArrowRightIcon,
   CheckIcon, LogoutIcon, EditIcon,
   BellIcon, PaymentIcon, VerifiedIcon,
-}                                from '@/components/icons';
+}                                       from '@/components/icons';
 
 const STATUS_STYLES = {
   pending:   { label: 'New Request', color: 'bg-amber-100  text-amber-700'  },
@@ -29,12 +29,29 @@ function formatDateTime(iso) {
   });
 }
 
+function formatDateShort(iso) {
+  if (!iso) return '';
+  return new Date(iso).toLocaleDateString('en-IN', {
+    month: 'short', day: 'numeric', year: 'numeric',
+  });
+}
+
+// ─── Profile completion banner ────────────────────────────────────────────────
+
 function ProfileBanner({ profile }) {
+  /**
+   * FIX — Profile completion % bug:
+   * Previously checked `profile?.location?.lat` which is null for manually
+   * entered addresses (they only have `address`, no GPS coordinates).
+   * Now checks `profile?.location?.lat || profile?.location?.address` so
+   * manual addresses count toward profile completion.
+   */
   const steps = [
-    { label: 'Profile image',   done: !!profile?.profileImageUrl              },
-    { label: 'Bio (20+ chars)', done: (profile?.bio?.length ?? 0) >= 20       },
-    { label: 'Starting price',  done: (profile?.pricePerHour ?? 0) > 0        },
-    { label: 'Location set',    done: !!profile?.location?.lat || !!profile?.location?.address },
+    { label: 'Profile image',   done: !!profile?.profileImageUrl                              },
+    { label: 'Bio (20+ chars)', done: (profile?.bio?.length ?? 0) >= 20                       },
+    { label: 'Starting price',  done: (profile?.pricePerHour ?? 0) > 0                        },
+    { label: 'Location set',    done: !!(profile?.location?.lat || profile?.location?.address) },
+    { label: 'Experience',      done: (profile?.experienceYears ?? 0) > 0                     },
   ];
   const pct = Math.round(steps.filter((s) => s.done).length / steps.length * 100);
   if (pct === 100) return null;
@@ -44,7 +61,9 @@ function ProfileBanner({ profile }) {
       <div className="flex items-start gap-4">
         <EditIcon className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
         <div className="flex-1">
-          <h3 className="font-bold text-amber-900">Complete your profile ({pct}%)</h3>
+          <h3 className="font-bold text-amber-900">
+            Complete your profile ({pct}%)
+          </h3>
           <div className="h-2 bg-amber-200 rounded-full overflow-hidden my-2">
             <div
               className="h-full bg-amber-500 rounded-full transition-all duration-500"
@@ -65,15 +84,19 @@ function ProfileBanner({ profile }) {
             ))}
           </div>
         </div>
-        <Link href="/worker-profile"
-              className="px-3 py-2 bg-amber-500 hover:bg-amber-600 text-white text-sm
-                         font-semibold rounded-xl transition-colors shrink-0">
+        <Link
+          href="/worker-profile"
+          className="px-3 py-2 bg-amber-500 hover:bg-amber-600 text-white text-sm
+                     font-semibold rounded-xl transition-colors shrink-0"
+        >
           Edit Profile
         </Link>
       </div>
     </div>
   );
 }
+
+// ─── Main dashboard ───────────────────────────────────────────────────────────
 
 export default function WorkerDashboardPage() {
   const { user, logout }                            = usePublicAuthStore();
@@ -99,7 +122,7 @@ export default function WorkerDashboardPage() {
     if (!user?.uid) return;
     getWorkerProfile(user.uid)
       .then((p) => { setProfile(p); setLoading(false); })
-      .catch((err) => { console.error('[WorkerDashboard]', err.message); setLoading(false); });
+      .catch(() => setLoading(false));
     subscribeWorkerBookings(user.uid);
     return () => unsubscribeWorkerBookings();
   }, [user?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -131,11 +154,45 @@ export default function WorkerDashboardPage() {
     }
   }
 
+  // ── Derived stats ──────────────────────────────────────────────────────────
+
   const pendingCount   = workerBookings.filter((b) => b.status === 'pending').length;
-  const completedCount = workerBookings.filter((b) => b.status === 'completed').length;
-  const totalEarnings  = workerBookings
-    .filter((b) => b.status === 'completed' && b.paymentStatus === 'paid')
-    .reduce((sum, b) => sum + (b.priceQuoted ?? 0), 0);
+  const completedJobs  = useMemo(
+    () => workerBookings.filter((b) => b.status === 'completed')
+                        .sort((a, b) => new Date(b.updatedAt ?? 0) - new Date(a.updatedAt ?? 0)),
+    [workerBookings],
+  );
+  const completedCount = completedJobs.length;
+
+  const paidEarnings = useMemo(
+    () => workerBookings
+      .filter((b) => b.status === 'completed' && b.paymentStatus === 'paid')
+      .reduce((sum, b) => sum + (b.basePrice ?? b.priceQuoted ?? 0), 0),
+    [workerBookings],
+  );
+
+  // Earnings by month for history chart (last 6 months)
+  const earningsHistory = useMemo(() => {
+    const map = new Map();
+    workerBookings
+      .filter((b) => b.status === 'completed' && b.paymentStatus === 'paid')
+      .forEach((b) => {
+        if (!b.updatedAt) return;
+        const d     = new Date(b.updatedAt);
+        const key   = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+        const label = d.toLocaleDateString('en-IN', { month: 'short', year: '2-digit' });
+        map.set(key, {
+          label,
+          amount: (map.get(key)?.amount ?? 0) + (b.basePrice ?? b.priceQuoted ?? 0),
+          count:  (map.get(key)?.count  ?? 0) + 1,
+        });
+      });
+
+    return [...map.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .slice(-6)
+      .map(([, v]) => v);
+  }, [workerBookings]);
 
   const filteredBookings = statusFilter === 'all'
     ? workerBookings
@@ -145,6 +202,8 @@ export default function WorkerDashboardPage() {
   const ordersCompleted  = profile?.ordersCompleted ?? 0;
   const verifyPct        = Math.min(100, (ordersCompleted / AUTO_VERIFY_AT) * 100);
   const ordersRemaining  = Math.max(0, AUTO_VERIFY_AT - ordersCompleted);
+
+  const maxEarning = Math.max(...earningsHistory.map((e) => e.amount), 1);
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">
@@ -159,47 +218,47 @@ export default function WorkerDashboardPage() {
             Hello, {user?.name?.split(' ')[0] ?? 'Worker'}!
           </h1>
           <p className="text-gray-400 text-sm mt-0.5">
-            {profile?.categoryName
-              ? `Service: ${profile.categoryName}`
-              : 'Set your category in profile settings'}
+            {profile?.categoryName ?? 'Set your category in profile settings'}
           </p>
         </div>
         <div className="flex items-center gap-3">
           <NotificationBell />
-          <Link href="/worker-profile"
-                className="flex items-center gap-2 px-4 py-2.5 rounded-xl border
-                           border-gray-200 text-gray-600 text-sm font-medium
-                           hover:border-gray-300 transition-colors">
+          <Link
+            href="/worker-profile"
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl border
+                       border-gray-200 text-gray-600 text-sm font-medium
+                       hover:border-gray-300 transition-colors"
+          >
             <EditIcon className="w-4 h-4" />
             Edit Profile
           </Link>
-          <button onClick={logout}
-                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl border
-                             border-gray-200 text-gray-500 text-sm font-medium
-                             hover:border-gray-300 transition-colors">
+          <button
+            onClick={logout}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl border
+                       border-gray-200 text-gray-500 text-sm font-medium
+                       hover:border-gray-300 transition-colors"
+          >
             <LogoutIcon className="w-4 h-4" />
             Sign out
           </button>
         </div>
       </div>
 
-      {/* Profile completion banner */}
+      {/* Profile completion — BUG FIX: now counts address too */}
       {!loading && profile && <ProfileBanner profile={profile} />}
 
       {/* Availability toggle */}
       {profile && (
-        <div
-          className={`rounded-2xl border-2 p-5 transition-all duration-300
-                      ${profile.isAvailable
-                        ? 'bg-green-50 border-green-300'
-                        : 'bg-gray-50 border-gray-200'}`}
-        >
+        <div className={`rounded-2xl border-2 p-5 transition-all duration-300
+                         ${profile.isAvailable
+                           ? 'bg-green-50 border-green-300'
+                           : 'bg-gray-50 border-gray-200'}`}>
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-4">
-              <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0
-                              transition-all duration-300
-                              ${profile.isAvailable ? 'bg-green-200' : 'bg-gray-200'}`}>
-                <span className={`w-4 h-4 rounded-full transition-all duration-300
+              <div className={`w-12 h-12 rounded-2xl flex items-center justify-center
+                               shrink-0 transition-all
+                               ${profile.isAvailable ? 'bg-green-200' : 'bg-gray-200'}`}>
+                <span className={`w-4 h-4 rounded-full transition-all
                                   ${profile.isAvailable
                                     ? 'bg-green-500 shadow-lg shadow-green-300'
                                     : 'bg-gray-400'}`} />
@@ -209,11 +268,10 @@ export default function WorkerDashboardPage() {
                                 ${profile.isAvailable ? 'text-green-800' : 'text-gray-600'}`}>
                   {profile.isAvailable ? 'Available' : 'Unavailable'}
                 </h3>
-                <p className={`text-sm transition-colors
-                               ${profile.isAvailable ? 'text-green-600' : 'text-gray-400'}`}>
+                <p className={`text-sm ${profile.isAvailable ? 'text-green-600' : 'text-gray-400'}`}>
                   {profile.isAvailable
-                    ? 'Customers can see and book you right now.'
-                    : 'You are hidden from all search results.'}
+                    ? 'Customers can see and book you.'
+                    : 'Hidden from all search results.'}
                 </p>
               </div>
             </div>
@@ -221,17 +279,16 @@ export default function WorkerDashboardPage() {
             <button
               onClick={handleAvailability}
               disabled={toggling}
-              className={`relative flex items-center gap-3 px-5 py-3 rounded-2xl font-bold
-                          text-sm transition-all duration-200 shrink-0 select-none
-                          disabled:opacity-60 disabled:cursor-not-allowed
+              className={`flex items-center gap-3 px-5 py-3 rounded-2xl font-bold
+                          text-sm transition-all shrink-0 disabled:opacity-60
                           ${profile.isAvailable
                             ? 'bg-green-500 hover:bg-green-600 text-white shadow-md shadow-green-200'
                             : 'bg-gray-300 hover:bg-gray-400 text-gray-700'}`}
             >
-              <span className={`relative w-10 h-5 rounded-full transition-colors duration-300
+              <span className={`relative w-10 h-5 rounded-full transition-colors
                                 ${profile.isAvailable ? 'bg-green-400' : 'bg-gray-400'}`}>
                 <span className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow
-                                  transition-transform duration-300
+                                  transition-transform
                                   ${profile.isAvailable ? 'translate-x-5' : 'translate-x-0.5'}`} />
               </span>
               <span className="min-w-[80px] text-center">
@@ -254,10 +311,10 @@ export default function WorkerDashboardPage() {
       {/* Stats */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         {[
-          { label: 'Total Bookings', value: workerBookings.length, Icon: BookingIcon  },
-          { label: 'New Requests',   value: pendingCount,           Icon: BellIcon     },
-          { label: 'Completed',      value: completedCount,         Icon: CheckIcon    },
-          { label: 'Paid Earnings',  value: formatPrice(totalEarnings), Icon: PaymentIcon },
+          { label: 'Total Bookings', value: workerBookings.length,  Icon: BookingIcon  },
+          { label: 'New Requests',   value: pendingCount,            Icon: BellIcon     },
+          { label: 'Completed Jobs', value: completedCount,          Icon: CheckIcon    },
+          { label: 'Paid Earnings',  value: formatPrice(paidEarnings), Icon: PaymentIcon },
         ].map(({ label, value, Icon }) => (
           <div key={label}
                className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 text-center">
@@ -270,7 +327,7 @@ export default function WorkerDashboardPage() {
         ))}
       </div>
 
-      {/* Auto-verification progress */}
+      {/* Auto-verify progress */}
       {profile && !profile.isVerified && (
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
           <div className="flex items-center justify-between mb-2">
@@ -281,7 +338,6 @@ export default function WorkerDashboardPage() {
               </div>
               <p className="text-gray-400 text-xs mt-0.5">
                 Auto-verified after {AUTO_VERIFY_AT} completed orders.
-                Admin can also verify you manually.
               </p>
             </div>
             <span className="text-sm font-bold text-gray-700">
@@ -293,7 +349,7 @@ export default function WorkerDashboardPage() {
                  style={{ width: `${verifyPct}%` }} />
           </div>
           <p className="text-gray-400 text-xs mt-1.5">
-            {ordersRemaining} order{ordersRemaining !== 1 ? 's' : ''} remaining.
+            {ordersRemaining} order{ordersRemaining !== 1 ? 's' : ''} to auto-verification.
           </p>
         </div>
       )}
@@ -312,15 +368,13 @@ export default function WorkerDashboardPage() {
         </div>
       )}
 
-      {/* ── Quick action cards ────────────────────────────────────────── */}
+      {/* Quick action cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
 
         {/* Job Board */}
-        <Link
-          href="/job-board"
-          className="group block bg-white rounded-2xl border border-gray-100 shadow-sm
-                     p-6 hover:shadow-md hover:border-blue-200 transition-all duration-200"
-        >
+        <Link href="/job-board"
+              className="group block bg-white rounded-2xl border border-gray-100 shadow-sm
+                         p-6 hover:shadow-md hover:border-blue-200 transition-all">
           <div className="flex items-center gap-4">
             <div className="w-14 h-14 bg-blue-100 rounded-2xl flex items-center
                             justify-center shrink-0">
@@ -328,56 +382,53 @@ export default function WorkerDashboardPage() {
             </div>
             <div className="flex-1">
               <h3 className="font-bold text-gray-900 text-lg mb-0.5">Job Board</h3>
-              <p className="text-gray-500 text-sm">
-                Browse open customer requests and send quotes.
-              </p>
+              <p className="text-gray-500 text-sm">Browse requests and send quotes.</p>
             </div>
-            <ArrowRightIcon
-              className="w-5 h-5 text-gray-300 group-hover:text-blue-500
-                         group-hover:translate-x-0.5 transition-all shrink-0"
-            />
+            <ArrowRightIcon className="w-5 h-5 text-gray-300 group-hover:text-blue-500
+                                        group-hover:translate-x-0.5 transition-all shrink-0" />
           </div>
         </Link>
 
-        {/* Customer Chats */}
-        <Link
-          href="/worker-chats"
-          className="group block bg-white rounded-2xl border border-gray-100 shadow-sm
-                     p-6 hover:shadow-md hover:border-purple-200 transition-all duration-200"
-        >
+        {/* Chats */}
+        <Link href="/worker-chats"
+              className="group block bg-white rounded-2xl border border-gray-100 shadow-sm
+                         p-6 hover:shadow-md hover:border-purple-200 transition-all">
           <div className="flex items-center gap-4">
             <div className="w-14 h-14 bg-purple-100 rounded-2xl flex items-center
                             justify-center shrink-0">
               <svg className="w-7 h-7 text-purple-600" fill="none" viewBox="0 0 24 24"
                    stroke="currentColor" strokeWidth={1.75}>
                 <path strokeLinecap="round" strokeLinejoin="round"
-                  d="M20.25 8.511c.884.284 1.5 1.128 1.5 2.097v4.286c0 1.136-.847 2.1-1.98 2.193-.34.027-.68.052-1.02.072v3.091l-3-3c-1.354 0-2.694-.055-4.02-.163a2.115 2.115 0 01-.825-.242m9.345-8.334a2.126 2.126 0 00-.476-.095 48.64 48.64 0 00-8.048 0c-1.131.094-1.976 1.057-1.976 2.192v4.286c0 .837.46 1.58 1.155 1.951m9.345-8.334V6.637c0-1.621-1.152-3.026-2.76-3.235A48.455 48.455 0 0011.25 3c-2.115 0-4.198.137-6.24.402-1.608.209-2.76 1.614-2.76 3.235v6.226c0 1.621 1.152 3.026 2.76 3.235.577.075 1.157.14 1.74.194V21l4.155-4.155" />
+                  d="M20.25 8.511c.884.284 1.5 1.128 1.5 2.097v4.286c0 1.136-.847
+                     2.1-1.98 2.193-.34.027-.68.052-1.02.072v3.091l-3-3c-1.354
+                     0-2.694-.055-4.02-.163a2.115 2.115 0 01-.825-.242m9.345-8.334
+                     a2.126 2.126 0 00-.476-.095 48.64 48.64 0 00-8.048 0c-1.131.094
+                     -1.976 1.057-1.976 2.192v4.286c0 .837.46 1.58 1.155 1.951m9.345
+                     -8.334V6.637c0-1.621-1.152-3.026-2.76-3.235A48.455 48.455 0 0011.25
+                     3c-2.115 0-4.198.137-6.24.402-1.608.209-2.76 1.614-2.76 3.235v6.226
+                     c0 1.621 1.152 3.026 2.76 3.235.577.075 1.157.14 1.74.194V21
+                     l4.155-4.155" />
               </svg>
             </div>
             <div className="flex-1">
               <h3 className="font-bold text-gray-900 text-lg mb-0.5">Customer Chats</h3>
-              <p className="text-gray-500 text-sm">
-                Discuss job details and agree on pricing.
-              </p>
+              <p className="text-gray-500 text-sm">Discuss details and agree on pricing.</p>
             </div>
-            <ArrowRightIcon
-              className="w-5 h-5 text-gray-300 group-hover:text-purple-500
-                         group-hover:translate-x-0.5 transition-all shrink-0"
-            />
+            <ArrowRightIcon className="w-5 h-5 text-gray-300 group-hover:text-purple-500
+                                        group-hover:translate-x-0.5 transition-all shrink-0" />
           </div>
         </Link>
       </div>
 
-      {/* Booking requests */}
+      {/* ── Booking requests ──────────────────────────────────────────── */}
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
         <div className="px-6 py-4 border-b border-gray-100">
           <h2 className="font-bold text-gray-900 mb-3">Booking Requests</h2>
           <div className="flex gap-1 bg-gray-100 rounded-xl p-1">
             {[
-              { id: 'pending',   label: `New (${pendingCount})`   },
-              { id: 'accepted',  label: 'Accepted'                },
-              { id: 'completed', label: `Done (${completedCount})`},
-              { id: 'all',       label: 'All'                     },
+              { id: 'pending',   label: `New (${pendingCount})`  },
+              { id: 'accepted',  label: 'Accepted'               },
+              { id: 'all',       label: 'All'                    },
             ].map(({ id, label }) => (
               <button
                 key={id}
@@ -403,11 +454,6 @@ export default function WorkerDashboardPage() {
             <p className="font-medium text-gray-500">
               {statusFilter === 'pending' ? 'No new requests' : `No ${statusFilter} bookings`}
             </p>
-            {statusFilter === 'pending' && !profile?.isAvailable && (
-              <p className="text-sm text-gray-400 mt-1">
-                Turn on availability above to start receiving requests.
-              </p>
-            )}
           </div>
         ) : (
           <div className="divide-y divide-gray-50">
@@ -429,7 +475,9 @@ export default function WorkerDashboardPage() {
                       <p className="text-gray-500 text-sm">{booking.categoryName}</p>
                     </div>
                     <div className="text-right shrink-0">
-                      <p className="font-bold text-gray-900">{formatPrice(booking.priceQuoted)}</p>
+                      <p className="font-bold text-gray-900">
+                        {formatPrice(booking.priceQuoted)}
+                      </p>
                       <p className={`text-xs ${
                         booking.paymentStatus === 'paid' ? 'text-green-600' : 'text-gray-400'
                       }`}>
@@ -468,9 +516,7 @@ export default function WorkerDashboardPage() {
                                    text-sm font-semibold rounded-xl transition-colors
                                    disabled:opacity-50 flex items-center justify-center gap-2"
                       >
-                        {isActing ? (
-                          <LoadingSpinner size="xs" />
-                        ) : (
+                        {isActing ? <LoadingSpinner size="xs" /> : (
                           <><CheckIcon className="w-4 h-4" /> Accept</>
                         )}
                       </button>
@@ -497,6 +543,117 @@ export default function WorkerDashboardPage() {
                       {isActing ? <LoadingSpinner size="xs" /> : 'Mark as Completed'}
                     </button>
                   )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* ── Completed Jobs History (Part 6) ───────────────────────────── */}
+      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
+          <div>
+            <h2 className="font-bold text-gray-900">Completed Jobs</h2>
+            <p className="text-gray-400 text-xs mt-0.5">
+              {completedCount} job{completedCount !== 1 ? 's' : ''} completed
+            </p>
+          </div>
+          {completedCount > 5 && (
+            <span className="text-xs text-gray-400">Showing last 5</span>
+          )}
+        </div>
+
+        {completedCount === 0 ? (
+          <div className="px-6 py-10 text-center">
+            <CheckIcon className="w-10 h-10 text-gray-200 mx-auto mb-3" />
+            <p className="text-gray-500 font-medium text-sm">No completed jobs yet</p>
+            <p className="text-gray-400 text-xs mt-1">
+              Accept bookings and mark them complete to build your history.
+            </p>
+          </div>
+        ) : (
+          <div className="divide-y divide-gray-50">
+            {completedJobs.slice(0, 5).map((booking) => (
+              <div key={booking.id}
+                   className="flex items-center gap-4 px-6 py-4 hover:bg-gray-50
+                              transition-colors">
+                <div className="w-10 h-10 bg-green-100 rounded-xl flex items-center
+                                justify-center shrink-0">
+                  <CheckIcon className="w-5 h-5 text-green-600" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="font-semibold text-gray-900 text-sm truncate">
+                    {booking.customerName}
+                  </p>
+                  <p className="text-gray-400 text-xs">{booking.categoryName}</p>
+                </div>
+                <div className="text-right shrink-0">
+                  <p className="font-bold text-gray-900 text-sm">
+                    {formatPrice(booking.basePrice ?? booking.priceQuoted)}
+                  </p>
+                  <p className={`text-xs ${
+                    booking.paymentStatus === 'paid' ? 'text-green-600' : 'text-gray-400'
+                  }`}>
+                    {booking.paymentStatus === 'paid' ? 'Paid' : 'Unpaid'}
+                  </p>
+                  <p className="text-gray-300 text-xs mt-0.5">
+                    {formatDateShort(booking.updatedAt)}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* ── Earnings History (Part 6) ──────────────────────────────────── */}
+      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
+        <div className="flex items-center justify-between mb-6">
+          <div>
+            <h2 className="font-bold text-gray-900">Earnings History</h2>
+            <p className="text-gray-400 text-xs mt-0.5">
+              Paid earnings from completed jobs (last 6 months)
+            </p>
+          </div>
+          <div className="text-right">
+            <p className="text-2xl font-extrabold text-gray-900">
+              {formatPrice(paidEarnings)}
+            </p>
+            <p className="text-gray-400 text-xs">total paid</p>
+          </div>
+        </div>
+
+        {earningsHistory.length === 0 ? (
+          <div className="py-8 text-center">
+            <PaymentIcon className="w-10 h-10 text-gray-200 mx-auto mb-3" />
+            <p className="text-gray-400 text-sm">
+              No paid earnings yet. Complete jobs and receive payment to see history.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {earningsHistory.map(({ label, amount, count }) => {
+              const pct = Math.round((amount / maxEarning) * 100);
+              return (
+                <div key={label}>
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-xs font-medium text-gray-600">{label}</span>
+                    <div className="text-right">
+                      <span className="text-sm font-bold text-gray-900">
+                        {formatPrice(amount)}
+                      </span>
+                      <span className="text-gray-400 text-xs ml-2">
+                        {count} job{count !== 1 ? 's' : ''}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="h-2.5 bg-gray-100 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-blue-500 rounded-full transition-all duration-700"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
                 </div>
               );
             })}

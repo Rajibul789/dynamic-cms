@@ -22,6 +22,11 @@ function normalizeWorker(docSnap) {
     pricePerHour:    d.pricePerHour    ?? 0,
     profileImageUrl: d.profileImageUrl ?? '',
     phone:           d.phone           ?? '',
+    // Part 6: experience
+    experienceYears: d.experienceYears ?? 0,
+    experienceDesc:  d.experienceDesc  ?? '',
+    // Part 6: document verification
+    documents:       d.documents       ?? {},
     createdAt:       ts(d.createdAt),
     updatedAt:       ts(d.updatedAt),
   };
@@ -61,7 +66,6 @@ export const useUserStore = create((set, get) => ({
   // ── Public: subscribe to available workers ────────────────────────────────
 
   async subscribePublicWorkers() {
-    // Always cancel any previous subscription first
     get()._unsubPublicWorkers?.();
     set({ publicWorkersLoading: true });
 
@@ -129,7 +133,6 @@ export const useUserStore = create((set, get) => ({
     });
   },
 
-  // ── THIS IS THE FUNCTION THAT WAS MISSING ────────────────────────────────
   unsubscribePublicWorkers() {
     get()._unsubPublicWorkers?.();
     set({ _unsubPublicWorkers: null });
@@ -175,6 +178,55 @@ export const useUserStore = create((set, get) => ({
     await createNotification(workerId, 'worker_verified', {}, workerId);
   },
 
+  // ── Admin: update document verification status ────────────────────────────
+
+  /**
+   * Sets the verification status of a single document type for a worker.
+   * Called from the admin workers panel when reviewing uploaded documents.
+   *
+   * @param {string} workerId
+   * @param {'pan'|'aadhaar'|'workId'} docKey
+   * @param {'verified'|'rejected'} status
+   */
+  async updateDocumentStatus(workerId, docKey, status) {
+    const { db }                        = await import('@/lib/firebase/config');
+    const { doc, updateDoc, Timestamp } = await import('firebase/firestore');
+
+    await updateDoc(doc(db, 'workers', workerId), {
+      [`documents.${docKey}.status`]: status,
+      updatedAt: Timestamp.now(),
+    });
+
+    // Optimistic local state update
+    set((s) => ({
+      allWorkers: s.allWorkers.map((w) => {
+        if (w.id !== workerId) return w;
+        return {
+          ...w,
+          documents: {
+            ...(w.documents ?? {}),
+            [docKey]: { ...(w.documents?.[docKey] ?? {}), status },
+          },
+        };
+      }),
+    }));
+
+    // Notify worker if all submitted documents are verified
+    if (status === 'verified') {
+      const { createNotification } = await import('@/lib/notifications');
+      await createNotification(
+        workerId,
+        'system',
+        {
+          title: 'Document Verified',
+          body:  `Your ${docKey === 'workId' ? 'Work ID' : docKey.toUpperCase()} has been verified by the platform.`,
+          link:  '/worker-profile',
+        },
+        workerId,
+      );
+    }
+  },
+
   // ── Admin: toggle worker availability ────────────────────────────────────
 
   async setWorkerAvailability(workerId, isAvailable) {
@@ -215,7 +267,7 @@ export const useUserStore = create((set, get) => ({
     }
   },
 
-  // ── Admin: enable / disable user ──────────────────────────────────────────
+  // ── Admin: enable / disable user ─────────────────────────────────────────
 
   async setUserActive(userId, isActive) {
     const { db }             = await import('@/lib/firebase/config');

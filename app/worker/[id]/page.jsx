@@ -15,6 +15,7 @@ import {
   BookingIcon, WrenchIcon, LogoutIcon,
 }                                from '@/components/icons';
 
+// ── Star row ──────────────────────────────────────────────────────────────────
 function StarRow({ rating = 0, size = 'md' }) {
   const cls = size === 'sm' ? 'w-3.5 h-3.5' : 'w-5 h-5';
   return (
@@ -35,13 +36,14 @@ function StarRow({ rating = 0, size = 'md' }) {
   );
 }
 
+// ── Review card ───────────────────────────────────────────────────────────────
 function ReviewCard({ review }) {
   return (
     <div className="bg-gray-50 rounded-2xl p-4 space-y-2">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-full bg-blue-100 flex items-center justify-center
-                          text-blue-700 font-bold text-sm shrink-0">
+          <div className="w-8 h-8 rounded-full bg-blue-100 flex items-center
+                          justify-center text-blue-700 font-bold text-sm shrink-0">
             {(review.customerName || 'A')[0].toUpperCase()}
           </div>
           <p className="font-semibold text-gray-800 text-sm">{review.customerName}</p>
@@ -62,24 +64,67 @@ function ReviewCard({ review }) {
   );
 }
 
-// ── Minimal top nav (since this page is outside the (public) route group) ──────
+// ── Document verification badge ───────────────────────────────────────────────
+const DOC_LABELS = {
+  pan:     'PAN Card',
+  aadhaar: 'Aadhaar',
+  workId:  'Work ID',
+};
+
+const DOC_STATUS_CLS = {
+  verified: 'bg-green-100 text-green-700 border-green-200',
+  pending:  'bg-amber-100 text-amber-700 border-amber-200',
+  rejected: 'bg-red-100   text-red-600   border-red-200',
+};
+
+function DocumentBadges({ documents = {} }) {
+  const verified = Object.entries(documents).filter(
+    ([, v]) => v?.status === 'verified',
+  );
+  if (verified.length === 0) return null;
+
+  return (
+    <div className="flex flex-wrap gap-1.5 mt-2">
+      {verified.map(([key]) => (
+        <span
+          key={key}
+          className={`flex items-center gap-1 px-2 py-0.5 rounded-full text-xs
+                      font-semibold border ${DOC_STATUS_CLS.verified}`}
+        >
+          <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24"
+               stroke="currentColor" strokeWidth={2.5}>
+            <path strokeLinecap="round" strokeLinejoin="round"
+              d="M4.5 12.75l6 6 9-13.5" />
+          </svg>
+          {DOC_LABELS[key] ?? key}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+// ── Minimal top nav ───────────────────────────────────────────────────────────
 function MinimalNav({ user, onLogout }) {
   return (
     <header className="sticky top-0 z-40 bg-white border-b border-gray-100 shadow-sm">
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
-        <Link href="/" className="font-bold text-gray-900 text-lg tracking-tight">
-          HYS Services
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 h-14 flex items-center
+                      justify-between">
+        <Link href="/"
+              className="font-bold text-gray-900 text-lg tracking-tight hover:opacity-80
+                         transition-opacity">
+          HYS<span className="text-blue-600">.</span>
+          <span className="text-sm font-semibold text-gray-400 hidden sm:inline ml-1">
+            Services
+          </span>
         </Link>
         <div className="flex items-center gap-2">
           {user ? (
             <>
               <Link
                 href={
-                  user.role === 'worker'
-                    ? '/worker-dashboard'
-                    : user.role === 'customer'
-                    ? '/customer-dashboard'
-                    : '/dashboard'
+                  user.role === 'worker'   ? '/worker-dashboard'   :
+                  user.role === 'customer' ? '/customer-dashboard' :
+                  '/dashboard'
                 }
                 className="px-3 py-2 text-sm font-medium text-gray-600
                            hover:text-gray-900 transition-colors"
@@ -119,17 +164,18 @@ function MinimalNav({ user, onLogout }) {
   );
 }
 
+// ── Main page ─────────────────────────────────────────────────────────────────
 export default function WorkerPublicProfilePage() {
-  const params                = useParams();
-  const router                = useRouter();
-  const { id }                = params;
-  const { user, logout }      = usePublicAuthStore();
-  const { getWorkerProfile }  = useUserStore();
+  const params               = useParams();
+  const router               = useRouter();
+  const { id }               = params;
+  const { user, logout }     = usePublicAuthStore();
+  const { getWorkerProfile } = useUserStore();
   const {
     workerReviews,
     workerReviewsLoading,
     fetchWorkerReviews,
-  }                           = useReviewStore();
+  }                          = useReviewStore();
 
   const [worker,      setWorker]      = useState(null);
   const [loading,     setLoading]     = useState(true);
@@ -163,7 +209,7 @@ export default function WorkerPublicProfilePage() {
     setShowChat(true);
   }
 
-  // ── Loading ────────────────────────────────────────────────────────────
+  // ── Loading ───────────────────────────────────────────────────────────────
   if (loading) {
     return (
       <>
@@ -175,12 +221,13 @@ export default function WorkerPublicProfilePage() {
     );
   }
 
-  // ── Not found ──────────────────────────────────────────────────────────
+  // ── Not found ─────────────────────────────────────────────────────────────
   if (notFound || !worker) {
     return (
       <>
         <MinimalNav user={user} onLogout={logout} />
-        <div className="min-h-[80vh] flex flex-col items-center justify-center gap-4 px-4">
+        <div className="min-h-[80vh] flex flex-col items-center justify-center
+                        gap-4 px-4">
           <WrenchIcon className="w-16 h-16 text-gray-200" />
           <h1 className="text-2xl font-bold text-gray-700">Worker not found</h1>
           <p className="text-gray-400 text-sm">
@@ -199,6 +246,10 @@ export default function WorkerPublicProfilePage() {
   const startingPrice = worker.pricePerHour ?? 0;
   const canInteract   = user?.role === 'customer';
 
+  // Count verified documents
+  const verifiedDocCount = Object.values(worker.documents ?? {})
+    .filter((d) => d?.status === 'verified').length;
+
   return (
     <>
       <MinimalNav user={user} onLogout={logout} />
@@ -215,12 +266,13 @@ export default function WorkerPublicProfilePage() {
         </button>
 
         {/* ── Hero card ─────────────────────────────────────────────── */}
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-
+        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm
+                        overflow-hidden">
           <div className="p-6 flex items-start gap-5">
+
             {/* Avatar — plain, no gradient */}
-            <div className="w-20 h-20 rounded-2xl overflow-hidden bg-gray-100 shrink-0
-                            border border-gray-200">
+            <div className="w-20 h-20 rounded-2xl overflow-hidden bg-gray-100
+                            shrink-0 border border-gray-200">
               {worker.profileImageUrl ? (
                 <img src={worker.profileImageUrl} alt={worker.name}
                      className="w-full h-full object-cover"
@@ -242,6 +294,7 @@ export default function WorkerPublicProfilePage() {
               </div>
               <p className="text-gray-500 font-medium mt-0.5">{worker.categoryName}</p>
 
+              {/* Rating + experience */}
               <div className="flex items-center gap-3 mt-2 flex-wrap">
                 <div className="flex items-center gap-1.5">
                   <StarRow rating={worker.rating ?? 0} size="sm" />
@@ -252,6 +305,21 @@ export default function WorkerPublicProfilePage() {
                     ({worker.reviewCount ?? 0} reviews)
                   </span>
                 </div>
+
+                {/* Part 6: Experience badge */}
+                {(worker.experienceYears ?? 0) > 0 && (
+                  <span className="flex items-center gap-1 px-2.5 py-0.5 rounded-full
+                                   bg-gray-100 text-gray-600 text-xs font-semibold">
+                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24"
+                         stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round"
+                        d="M20.25 14.15v4.25c0 1.094-.787 2.036-1.872 2.18-2.087.277-4.216.42-6.378.42s-4.291-.143-6.378-.42c-1.085-.144-1.872-1.086-1.872-2.18v-4.25m16.5 0a2.18 2.18 0 00.75-1.661V8.706c0-1.081-.768-2.015-1.837-2.175a48.114 48.114 0 00-3.413-.387m4.5 8.006c-.194.165-.42.295-.673.38A23.978 23.978 0 0112 15.75c-2.648 0-5.195-.429-7.577-1.22a2.016 2.016 0 01-.673-.38m0 0A2.18 2.18 0 013 12.489V8.706c0-1.081.768-2.015 1.837-2.175a48.111 48.111 0 013.413-.387m7.5 0V5.25A2.25 2.25 0 0013.5 3h-3a2.25 2.25 0 00-2.25 2.25v.894m7.5 0a48.667 48.667 0 00-7.5 0M12 12.75h.008v.008H12v-.008z" />
+                    </svg>
+                    {worker.experienceYears} yr{worker.experienceYears !== 1 ? 's' : ''} experience
+                  </span>
+                )}
+
+                {/* Location */}
                 {worker.location?.address && (
                   <div className="flex items-center gap-1 text-gray-400 text-sm">
                     <LocationIcon className="w-3.5 h-3.5 shrink-0" />
@@ -260,6 +328,12 @@ export default function WorkerPublicProfilePage() {
                 )}
               </div>
 
+              {/* Part 6: Verified documents badges */}
+              {verifiedDocCount > 0 && (
+                <DocumentBadges documents={worker.documents} />
+              )}
+
+              {/* Skills */}
               {(worker.skills?.length ?? 0) > 0 && (
                 <div className="flex flex-wrap gap-1.5 mt-3">
                   {worker.skills.map((skill) => (
@@ -322,10 +396,12 @@ export default function WorkerPublicProfilePage() {
                   </button>
                 )}
                 {!user && (
-                  <Link href={`/auth/login?redirect=/worker/${id}`}
-                        className="flex items-center gap-2 px-6 py-3 bg-blue-600
-                                   hover:bg-blue-700 text-white font-bold rounded-xl
-                                   transition-colors">
+                  <Link
+                    href={`/auth/login?redirect=/worker/${id}`}
+                    className="flex items-center gap-2 px-6 py-3 bg-blue-600
+                               hover:bg-blue-700 text-white font-bold rounded-xl
+                               transition-colors"
+                  >
                     Sign in to Book
                   </Link>
                 )}
@@ -339,7 +415,29 @@ export default function WorkerPublicProfilePage() {
           </div>
         </div>
 
-        {/* ── Bio ───────────────────────────────────────────────────── */}
+        {/* ── Experience description (Part 6) ───────────────────────── */}
+        {worker.experienceDesc && (
+          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
+            <h2 className="font-bold text-gray-900 mb-2 flex items-center gap-2">
+              <svg className="w-5 h-5 text-gray-400" fill="none" viewBox="0 0 24 24"
+                   stroke="currentColor" strokeWidth={1.75}>
+                <path strokeLinecap="round" strokeLinejoin="round"
+                  d="M20.25 14.15v4.25c0 1.094-.787 2.036-1.872 2.18-2.087.277-4.216.42-6.378.42s-4.291-.143-6.378-.42c-1.085-.144-1.872-1.086-1.872-2.18v-4.25m16.5 0a2.18 2.18 0 00.75-1.661V8.706c0-1.081-.768-2.015-1.837-2.175a48.114 48.114 0 00-3.413-.387m4.5 8.006c-.194.165-.42.295-.673.38A23.978 23.978 0 0112 15.75c-2.648 0-5.195-.429-7.577-1.22a2.016 2.016 0 01-.673-.38m0 0A2.18 2.18 0 013 12.489V8.706c0-1.081.768-2.015 1.837-2.175a48.111 48.111 0 013.413-.387m7.5 0V5.25A2.25 2.25 0 0013.5 3h-3a2.25 2.25 0 00-2.25 2.25v.894m7.5 0a48.667 48.667 0 00-7.5 0M12 12.75h.008v.008H12v-.008z" />
+              </svg>
+              Experience
+            </h2>
+            {(worker.experienceYears ?? 0) > 0 && (
+              <p className="text-blue-600 font-semibold text-sm mb-2">
+                {worker.experienceYears} year{worker.experienceYears !== 1 ? 's' : ''} of professional experience
+              </p>
+            )}
+            <p className="text-gray-600 leading-relaxed text-sm">
+              {worker.experienceDesc}
+            </p>
+          </div>
+        )}
+
+        {/* ── Bio ────────────────────────────────────────────────────── */}
         {worker.bio && (
           <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
             <h2 className="font-bold text-gray-900 mb-2">About</h2>
@@ -347,46 +445,80 @@ export default function WorkerPublicProfilePage() {
           </div>
         )}
 
-        {/* ── Details ───────────────────────────────────────────────── */}
+        {/* ── Details grid ────────────────────────────────────────────── */}
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
-          <h2 className="font-bold text-gray-900 mb-3">Details</h2>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+          <h2 className="font-bold text-gray-900 mb-4">Details</h2>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             {[
               {
                 label: 'Status',
-                value: worker.isAvailable ? (
-                  <span className="flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-green-500" />
-                    Available
-                  </span>
-                ) : (
-                  <span className="flex items-center gap-1.5 text-gray-400">
-                    <span className="w-2 h-2 rounded-full bg-gray-300" />
-                    Unavailable
-                  </span>
+                value: (
+                  <div className="flex items-center gap-1.5">
+                    <span className={`w-2 h-2 rounded-full ${
+                      worker.isAvailable ? 'bg-green-500' : 'bg-gray-300'
+                    }`} />
+                    <span className="text-sm font-semibold text-gray-700">
+                      {worker.isAvailable ? 'Available' : 'Unavailable'}
+                    </span>
+                  </div>
                 ),
               },
               {
                 label: 'Jobs Done',
-                value: worker.ordersCompleted ?? 0,
+                value: (
+                  <p className="text-gray-700 text-sm font-semibold">
+                    {worker.ordersCompleted ?? 0}
+                  </p>
+                ),
+              },
+              {
+                label: 'Experience',
+                value: (
+                  <p className="text-gray-700 text-sm font-semibold">
+                    {(worker.experienceYears ?? 0) > 0
+                      ? `${worker.experienceYears} yr${worker.experienceYears !== 1 ? 's' : ''}`
+                      : '—'}
+                  </p>
+                ),
               },
               {
                 label: 'Verified',
-                value: worker.isVerified ? 'Yes ✓' : 'No',
+                value: (
+                  <div className="flex items-center gap-1.5">
+                    {worker.isVerified ? (
+                      <>
+                        <VerifiedIcon className="w-4 h-4 text-blue-500" />
+                        <span className="text-sm font-semibold text-blue-700">Yes</span>
+                      </>
+                    ) : (
+                      <span className="text-sm font-semibold text-gray-400">No</span>
+                    )}
+                  </div>
+                ),
               },
             ].map(({ label, value }) => (
               <div key={label}>
                 <p className="text-gray-400 text-xs font-medium uppercase
-                               tracking-wide mb-1">
+                               tracking-wide mb-1.5">
                   {label}
                 </p>
-                <p className="text-gray-700 text-sm font-semibold">{value}</p>
+                {value}
               </div>
             ))}
           </div>
+
+          {/* Verified documents (Part 6) */}
+          {verifiedDocCount > 0 && (
+            <div className="mt-4 pt-4 border-t border-gray-100">
+              <p className="text-gray-400 text-xs font-medium uppercase tracking-wide mb-2">
+                Verified Documents
+              </p>
+              <DocumentBadges documents={worker.documents} />
+            </div>
+          )}
         </div>
 
-        {/* ── Reviews ───────────────────────────────────────────────── */}
+        {/* ── Reviews ─────────────────────────────────────────────────── */}
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
           <h2 className="font-bold text-gray-900 mb-4">
             Reviews
@@ -421,10 +553,7 @@ export default function WorkerPublicProfilePage() {
         <BookingModal worker={worker} onClose={() => setShowBooking(false)} />
       )}
       {showChat && user && (
-        <ChatModal
-          peer={worker}
-          onClose={() => setShowChat(false)}
-        />
+        <ChatModal peer={worker} onClose={() => setShowChat(false)} />
       )}
     </>
   );
