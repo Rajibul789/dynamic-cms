@@ -27,9 +27,11 @@ function StarRating({ rating, reviewCount }) {
   return (
     <div className="flex items-center gap-1.5">
       <div className="flex items-center gap-0.5">
-        {[1,2,3,4,5].map((s) => (
+        {[1, 2, 3, 4, 5].map((s) => (
           <svg key={s}
-               className={`w-3.5 h-3.5 ${s <= Math.round(rating ?? 0) ? 'text-amber-400' : 'text-gray-200'}`}
+               className={`w-3.5 h-3.5 ${
+                 s <= Math.round(rating ?? 0) ? 'text-amber-400' : 'text-gray-200'
+               }`}
                fill="currentColor" viewBox="0 0 20 20">
             <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
           </svg>
@@ -42,14 +44,14 @@ function StarRating({ rating, reviewCount }) {
   );
 }
 
+// ── Quote card ────────────────────────────────────────────────────────────────
 function QuoteCard({ quote, request, customer, onAccept, onReject, accepting, rejecting }) {
-  const [showBreakdown, setShowBreakdown] = useState(false);
-
   if (quote.status === 'rejected') {
     return (
       <div className="bg-gray-50 border border-gray-200 rounded-2xl p-4 opacity-60">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gray-200 flex items-center justify-center">
+          <div className="w-10 h-10 rounded-xl bg-gray-200 flex items-center
+                          justify-center">
             <XIcon className="w-5 h-5 text-gray-400" />
           </div>
           <div>
@@ -68,7 +70,7 @@ function QuoteCard({ quote, request, customer, onAccept, onReject, accepting, re
           <div className="w-8 h-8 bg-green-200 rounded-full flex items-center justify-center">
             <CheckIcon className="w-4 h-4 text-green-700" />
           </div>
-          <p className="font-bold text-green-800">Quote Accepted</p>
+          <p className="font-bold text-green-800 text-sm">Quote Accepted</p>
         </div>
         <div className="flex items-center gap-3">
           <div className="w-12 h-12 rounded-2xl overflow-hidden bg-green-100 shrink-0">
@@ -76,16 +78,22 @@ function QuoteCard({ quote, request, customer, onAccept, onReject, accepting, re
               <img src={quote.workerProfileImageUrl} alt={quote.workerName}
                    className="w-full h-full object-cover" />
             ) : (
-              <div className="w-full h-full flex items-center justify-center text-xl font-bold text-green-600">
-                {quote.workerName[0]}
+              <div className="w-full h-full flex items-center justify-center
+                              text-xl font-bold text-green-600">
+                {(quote.workerName || 'W')[0]}
               </div>
             )}
           </div>
-          <div className="flex-1">
-            <p className="font-bold text-green-900">{quote.workerName}</p>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-1.5">
+              <p className="font-bold text-green-900 truncate">{quote.workerName}</p>
+              {quote.workerIsVerified && (
+                <VerifiedIcon className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+              )}
+            </div>
             <StarRating rating={quote.workerRating} reviewCount={quote.workerReviewCount} />
           </div>
-          <div className="text-right">
+          <div className="text-right shrink-0">
             <p className="font-extrabold text-green-800 text-lg">
               {formatPrice(quote.finalPrice)}
             </p>
@@ -100,8 +108,6 @@ function QuoteCard({ quote, request, customer, onAccept, onReject, accepting, re
   return (
     <div className="bg-white border-2 border-gray-200 rounded-2xl overflow-hidden
                     hover:border-blue-200 transition-colors">
-
-      {/* Worker info */}
       <div className="flex items-center gap-3 p-4">
         <div className="w-12 h-12 rounded-2xl overflow-hidden bg-gray-100 shrink-0">
           {quote.workerProfileImageUrl ? (
@@ -110,7 +116,7 @@ function QuoteCard({ quote, request, customer, onAccept, onReject, accepting, re
           ) : (
             <div className="w-full h-full bg-blue-100 flex items-center justify-center
                             text-xl font-bold text-blue-600">
-              {quote.workerName[0]}
+              {(quote.workerName || 'W')[0]}
             </div>
           )}
         </div>
@@ -118,7 +124,7 @@ function QuoteCard({ quote, request, customer, onAccept, onReject, accepting, re
           <div className="flex items-center gap-1.5">
             <p className="font-bold text-gray-900 truncate">{quote.workerName}</p>
             {quote.workerIsVerified && (
-              <VerifiedIcon className="w-4 h-4 text-blue-500 shrink-0" />
+              <VerifiedIcon className="w-3.5 h-3.5 text-blue-500 shrink-0" />
             )}
           </div>
           <StarRating rating={quote.workerRating} reviewCount={quote.workerReviewCount} />
@@ -128,7 +134,6 @@ function QuoteCard({ quote, request, customer, onAccept, onReject, accepting, re
         </div>
       </div>
 
-      {/* Price */}
       <div className="px-4 pb-4">
         <PriceBreakdown
           basePrice={quote.basePrice}
@@ -141,32 +146,28 @@ function QuoteCard({ quote, request, customer, onAccept, onReject, accepting, re
         />
       </div>
 
-      {/* Actions — only for pending quotes on open/quoted requests */}
       {request.status !== 'accepted' && (
         <div className="flex gap-2 px-4 pb-4">
           <button
             onClick={() => onReject(quote.id)}
             disabled={rejecting === quote.id || accepting === quote.id}
-            className="flex-1 py-2.5 border-2 border-gray-200 text-gray-500
-                       font-semibold rounded-xl hover:border-red-200 hover:text-red-600
-                       text-sm transition-colors disabled:opacity-40"
+            className="flex-1 py-2.5 border-2 border-gray-200 text-gray-500 font-semibold
+                       rounded-xl hover:border-red-200 hover:text-red-600 text-sm
+                       transition-colors disabled:opacity-40"
           >
             Decline
           </button>
           <button
             onClick={() => onAccept(quote, request)}
             disabled={accepting === quote.id || rejecting === quote.id}
-            className="flex-2 flex-grow py-2.5 bg-blue-600 hover:bg-blue-700 text-white
-                       font-bold rounded-xl text-sm transition-colors disabled:opacity-40
+            className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold
+                       rounded-xl text-sm transition-colors disabled:opacity-40
                        flex items-center justify-center gap-2"
           >
             {accepting === quote.id ? (
               <LoadingSpinner size="xs" />
             ) : (
-              <>
-                Accept Quote
-                <ArrowRightIcon className="w-4 h-4" />
-              </>
+              <>Accept Quote <ArrowRightIcon className="w-4 h-4" /></>
             )}
           </button>
         </div>
@@ -175,8 +176,7 @@ function QuoteCard({ quote, request, customer, onAccept, onReject, accepting, re
   );
 }
 
-// ── Request detail drawer ──────────────────────────────────────────────────────
-
+// ── Request detail drawer ─────────────────────────────────────────────────────
 function RequestDetail({ request, customer, onClose }) {
   const {
     requestQuotes, requestQuotesLoading,
@@ -194,7 +194,9 @@ function RequestDetail({ request, customer, onClose }) {
   }, [request.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function handleAccept(quote, req) {
-    if (!window.confirm(`Accept ${quote.workerName}'s quote for ${formatPrice(quote.finalPrice)}?`)) return;
+    if (!window.confirm(
+      `Accept ${quote.workerName}'s quote for ${formatPrice(quote.finalPrice)}?`,
+    )) return;
     setAccepting(quote.id);
     try {
       await acceptQuote(quote, req, customer);
@@ -224,15 +226,16 @@ function RequestDetail({ request, customer, onClose }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm
-                 flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end
+                 sm:items-center justify-center p-0 sm:p-4"
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div className="bg-white w-full sm:max-w-xl sm:rounded-2xl shadow-2xl
                       max-h-[95vh] flex flex-col overflow-hidden">
 
         {/* Header */}
-        <div className="flex items-start justify-between px-5 py-4 border-b border-gray-100">
+        <div className="flex items-start justify-between px-5 py-4
+                        border-b border-gray-100 shrink-0">
           <div>
             <h2 className="font-bold text-gray-900">{request.categoryName} Request</h2>
             <div className="flex items-center gap-2 mt-1">
@@ -240,11 +243,13 @@ function RequestDetail({ request, customer, onClose }) {
                                 ${STATUS_STYLES[request.status]?.cls}`}>
                 {STATUS_STYLES[request.status]?.label}
               </span>
-              <span className="text-gray-400 text-xs">{request.quotesCount} quote(s) received</span>
+              <span className="text-gray-400 text-xs">
+                {request.quotesCount ?? 0} quote(s)
+              </span>
             </div>
           </div>
           <button onClick={onClose}
-                  className="p-2 rounded-xl text-gray-400 hover:text-gray-600 hover:bg-gray-100">
+                  className="p-2 rounded-xl text-gray-400 hover:bg-gray-100">
             <CloseIcon className="w-5 h-5" />
           </button>
         </div>
@@ -261,7 +266,9 @@ function RequestDetail({ request, customer, onClose }) {
                   dateStyle: 'medium', timeStyle: 'short',
                 })}</span>
               )}
-              {request.budget && <span>💰 Budget: {formatPrice(request.budget)}</span>}
+              {request.budget && (
+                <span>💰 Budget: {formatPrice(request.budget)}</span>
+              )}
             </div>
           </div>
 
@@ -293,41 +300,36 @@ function RequestDetail({ request, customer, onClose }) {
                     Accepted
                   </p>
                   {acceptedQuotes.map((q) => (
-                    <QuoteCard
-                      key={q.id} quote={q} request={request} customer={customer}
-                      onAccept={handleAccept} onReject={handleReject}
-                      accepting={accepting} rejecting={rejecting}
-                    />
+                    <QuoteCard key={q.id} quote={q} request={request}
+                               customer={customer} onAccept={handleAccept}
+                               onReject={handleReject} accepting={accepting}
+                               rejecting={rejecting} />
                   ))}
                 </div>
               )}
-
               {pendingQuotes.length > 0 && (
                 <div className="space-y-3">
                   <p className="text-xs font-bold text-gray-400 uppercase tracking-widest">
                     {pendingQuotes.length} Quote{pendingQuotes.length !== 1 ? 's' : ''} — Compare &amp; Accept
                   </p>
                   {pendingQuotes.map((q) => (
-                    <QuoteCard
-                      key={q.id} quote={q} request={request} customer={customer}
-                      onAccept={handleAccept} onReject={handleReject}
-                      accepting={accepting} rejecting={rejecting}
-                    />
+                    <QuoteCard key={q.id} quote={q} request={request}
+                               customer={customer} onAccept={handleAccept}
+                               onReject={handleReject} accepting={accepting}
+                               rejecting={rejecting} />
                   ))}
                 </div>
               )}
-
               {rejectedQuotes.length > 0 && (
                 <div className="space-y-2">
                   <p className="text-xs font-bold text-gray-400 uppercase tracking-widest">
                     Declined
                   </p>
                   {rejectedQuotes.map((q) => (
-                    <QuoteCard
-                      key={q.id} quote={q} request={request} customer={customer}
-                      onAccept={handleAccept} onReject={handleReject}
-                      accepting={accepting} rejecting={rejecting}
-                    />
+                    <QuoteCard key={q.id} quote={q} request={request}
+                               customer={customer} onAccept={handleAccept}
+                               onReject={handleReject} accepting={accepting}
+                               rejecting={rejecting} />
                   ))}
                 </div>
               )}
@@ -339,17 +341,21 @@ function RequestDetail({ request, customer, onClose }) {
   );
 }
 
-// ── Main page ───────────────────────────────────────────────────────────────
+// ── Main page ─────────────────────────────────────────────────────────────────
 
 export default function CustomerJobRequestsPage() {
-  const { user }                    = usePublicAuthStore();
-  const { categories, subscribeCategories, unsubscribeCategories } = useContentStore();
+  const { user }                     = usePublicAuthStore();
+  const {
+    categories,
+    subscribeCategories,
+    unsubscribeCategories,
+  }                                  = useContentStore();
   const {
     customerRequests, customerRequestsLoading,
     subscribeCustomerRequests, unsubscribeCustomerRequests,
     closeJobRequest,
-  }                                 = useJobRequestStore();
-  const toast                       = useToast((s) => s.show);
+  }                                  = useJobRequestStore();
+  const toast                        = useToast((s) => s.show);
 
   const [showModal,    setShowModal]    = useState(false);
   const [selectedReq,  setSelectedReq]  = useState(null);
@@ -375,7 +381,9 @@ export default function CustomerJobRequestsPage() {
   );
 
   async function handleClose(req) {
-    if (!window.confirm('Close this request? Workers will no longer be able to send quotes.')) return;
+    if (!window.confirm(
+      'Close this request? Workers will no longer be able to send quotes.',
+    )) return;
     setClosingId(req.id);
     try {
       await closeJobRequest(req.id);
@@ -388,9 +396,11 @@ export default function CustomerJobRequestsPage() {
   }
 
   const counts = {
+    all:      customerRequests.length,
     open:     customerRequests.filter((r) => r.status === 'open').length,
     quoted:   customerRequests.filter((r) => r.status === 'quoted').length,
     accepted: customerRequests.filter((r) => r.status === 'accepted').length,
+    closed:   customerRequests.filter((r) => r.status === 'closed').length,
   };
 
   return (
@@ -411,22 +421,22 @@ export default function CustomerJobRequestsPage() {
         <button
           onClick={() => setShowModal(true)}
           className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-white
-                     text-sm font-semibold shadow-md transition-all"
-          style={{ backgroundColor: 'var(--color-brand, #2563eb)' }}
+                     text-sm font-semibold shadow-md transition-all bg-blue-600
+                     hover:bg-blue-700"
         >
           <PlusIcon className="w-4 h-4" />
           Post New Request
         </button>
       </div>
 
-      {/* Tabs */}
+      {/* Filter tabs — now includes history (all statuses) */}
       <div className="flex gap-1 bg-gray-100 rounded-xl p-1 flex-wrap">
         {[
-          { id: 'all',      label: `All (${customerRequests.length})` },
-          { id: 'open',     label: `Waiting (${counts.open})`         },
-          { id: 'quoted',   label: `Quotes (${counts.quoted})`        },
-          { id: 'accepted', label: `Booked (${counts.accepted})`      },
-          { id: 'closed',   label: 'Closed'                           },
+          { id: 'all',      label: `All (${counts.all})`             },
+          { id: 'open',     label: `Waiting (${counts.open})`        },
+          { id: 'quoted',   label: `Quotes (${counts.quoted})`       },
+          { id: 'accepted', label: `Booked (${counts.accepted})`     },
+          { id: 'closed',   label: `Closed (${counts.closed})`       },
         ].map(({ id, label }) => (
           <button
             key={id}
@@ -451,11 +461,20 @@ export default function CustomerJobRequestsPage() {
       {/* Empty */}
       {!customerRequestsLoading && filtered.length === 0 && (
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-12 text-center">
-          <div className="w-16 h-16 bg-blue-50 rounded-2xl flex items-center justify-center mx-auto mb-4">
+          <div className="w-16 h-16 bg-blue-50 rounded-2xl flex items-center
+                          justify-center mx-auto mb-4">
             <svg className="w-8 h-8 text-blue-400" fill="none" viewBox="0 0 24 24"
                  stroke="currentColor" strokeWidth={1.5}>
               <path strokeLinecap="round" strokeLinejoin="round"
-                d="M20.25 8.511c.884.284 1.5 1.128 1.5 2.097v4.286c0 1.136-.847 2.1-1.98 2.193-.34.027-.68.052-1.02.072v3.091l-3-3c-1.354 0-2.694-.055-4.02-.163a2.115 2.115 0 01-.825-.242m9.345-8.334a2.126 2.126 0 00-.476-.095 48.64 48.64 0 00-8.048 0c-1.131.094-1.976 1.057-1.976 2.192v4.286c0 .837.46 1.58 1.155 1.951m9.345-8.334V6.637c0-1.621-1.152-3.026-2.76-3.235A48.455 48.455 0 0011.25 3c-2.115 0-4.198.137-6.24.402-1.608.209-2.76 1.614-2.76 3.235v6.226c0 1.621 1.152 3.026 2.76 3.235.577.075 1.157.14 1.74.194V21l4.155-4.155" />
+                d="M20.25 8.511c.884.284 1.5 1.128 1.5 2.097v4.286c0 1.136-.847
+                   2.1-1.98 2.193-.34.027-.68.052-1.02.072v3.091l-3-3c-1.354
+                   0-2.694-.055-4.02-.163a2.115 2.115 0 01-.825-.242m9.345-8.334
+                   a2.126 2.126 0 00-.476-.095 48.64 48.64 0 00-8.048 0c-1.131.094
+                   -1.976 1.057-1.976 2.192v4.286c0 .837.46 1.58 1.155 1.951m9.345
+                   -8.334V6.637c0-1.621-1.152-3.026-2.76-3.235A48.455 48.455 0 0011.25
+                   3c-2.115 0-4.198.137-6.24.402-1.608.209-2.76 1.614-2.76 3.235v6.226
+                   c0 1.621 1.152 3.026 2.76 3.235.577.075 1.157.14 1.74.194V21
+                   l4.155-4.155" />
             </svg>
           </div>
           <p className="font-semibold text-gray-500 mb-1">
@@ -464,8 +483,8 @@ export default function CustomerJobRequestsPage() {
           {statusFilter === 'all' && (
             <button
               onClick={() => setShowModal(true)}
-              className="mt-4 px-5 py-2.5 rounded-xl text-white text-sm font-semibold"
-              style={{ backgroundColor: 'var(--color-brand, #2563eb)' }}
+              className="mt-4 px-5 py-2.5 rounded-xl text-white text-sm font-semibold
+                         bg-blue-600 hover:bg-blue-700 transition-colors"
             >
               Post your first request
             </button>
@@ -481,20 +500,35 @@ export default function CustomerJobRequestsPage() {
                  className="bg-white rounded-2xl border border-gray-100 shadow-sm
                             hover:shadow-md transition-all p-5">
               <div className="flex items-start justify-between gap-3 flex-wrap mb-3">
-                <div>
-                  <div className="flex items-center gap-2">
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <h3 className="font-bold text-gray-900">{req.categoryName}</h3>
-                    <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border
-                                      ${STATUS_STYLES[req.status]?.cls}`}>
+                    <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold
+                                      border ${STATUS_STYLES[req.status]?.cls}`}>
                       {STATUS_STYLES[req.status]?.label}
                     </span>
                   </div>
-                  <p className="text-gray-500 text-sm mt-0.5 line-clamp-2">{req.description}</p>
+                  <p className="text-gray-500 text-sm mt-0.5 line-clamp-2">
+                    {req.description}
+                  </p>
+                  {/* Date + address */}
+                  <div className="flex flex-wrap gap-3 mt-1.5 text-xs text-gray-400">
+                    {req.preferredDate && (
+                      <span>
+                        📅 {new Date(req.preferredDate).toLocaleDateString('en-IN', {
+                          month: 'short', day: 'numeric',
+                        })}
+                      </span>
+                    )}
+                    {req.address && <span className="truncate max-w-xs">📍 {req.address}</span>}
+                  </div>
                 </div>
-                {req.quotesCount > 0 && (
+                {(req.quotesCount ?? 0) > 0 && (
                   <div className="text-right shrink-0">
                     <p className="text-2xl font-bold text-blue-600">{req.quotesCount}</p>
-                    <p className="text-gray-400 text-xs">quote{req.quotesCount !== 1 ? 's' : ''}</p>
+                    <p className="text-gray-400 text-xs">
+                      quote{req.quotesCount !== 1 ? 's' : ''}
+                    </p>
                   </div>
                 )}
               </div>
@@ -502,11 +536,11 @@ export default function CustomerJobRequestsPage() {
               <div className="flex flex-wrap gap-2 items-center">
                 <button
                   onClick={() => setSelectedReq(req)}
-                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold
-                             text-white transition-all"
-                  style={{ backgroundColor: 'var(--color-brand, #2563eb)' }}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm
+                             font-semibold text-white bg-blue-600 hover:bg-blue-700
+                             transition-all"
                 >
-                  {req.quotesCount > 0 ? 'View Quotes' : 'View Request'}
+                  {(req.quotesCount ?? 0) > 0 ? 'View Quotes' : 'View Request'}
                   <ArrowRightIcon className="w-4 h-4" />
                 </button>
 
@@ -514,18 +548,20 @@ export default function CustomerJobRequestsPage() {
                   <button
                     onClick={() => handleClose(req)}
                     disabled={closingId === req.id}
-                    className="px-4 py-2 rounded-xl text-sm font-medium border-2 border-gray-200
-                               text-gray-500 hover:border-red-200 hover:text-red-600 transition-colors
-                               disabled:opacity-40"
+                    className="px-4 py-2 rounded-xl text-sm font-medium border-2
+                               border-gray-200 text-gray-500 hover:border-red-200
+                               hover:text-red-600 transition-colors disabled:opacity-40"
                   >
                     {closingId === req.id ? 'Closing…' : 'Close Request'}
                   </button>
                 )}
 
                 <p className="text-xs text-gray-300 ml-auto">
-                  {new Date(req.createdAt).toLocaleDateString('en-IN', {
-                    month: 'short', day: 'numeric',
-                  })}
+                  {req.createdAt
+                    ? new Date(req.createdAt).toLocaleDateString('en-IN', {
+                        month: 'short', day: 'numeric',
+                      })
+                    : ''}
                 </p>
               </div>
             </div>

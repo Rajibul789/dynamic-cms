@@ -44,6 +44,7 @@ const ADMIN_PREFIXES = [
 const CUSTOMER_PREFIXES = [
   '/customer-dashboard',
   '/customer-bookings',
+  '/customer-profile',
   '/job-requests',
   '/jobs',          // ← alias redirect → /job-requests
   '/chats',         // ← Part 2: customer chat list
@@ -182,6 +183,7 @@ export const config = {
     // Customer
     '/customer-dashboard/:path*',
     '/customer-bookings/:path*',
+    '/customer-profile/:path*',   // ← NEW
     '/job-requests/:path*',
     '/jobs/:path*',
     '/chats/:path*',
