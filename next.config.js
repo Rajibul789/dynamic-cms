@@ -103,19 +103,7 @@ const nextConfig = {
     removeConsole: process.env.NODE_ENV === 'production'
       ? { exclude: ['error', 'warn'] }
       : false,
-  },
-
-  // ── Redirects ─────────────────────────────────────────────────────────────
-
-  async redirects() {
-    return [
-      {
-        source:      '/',
-        destination: '/home',
-        permanent:   false, // 307 — allows the destination to change in future
-      },
-    ];
-  },
+  }
 };
 
 module.exports = nextConfig;

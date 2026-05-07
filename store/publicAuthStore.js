@@ -108,7 +108,7 @@ function buildUserObject(uid, email, firestoreData, role) {
 
 // ─── Where to redirect after login per role ───────────────────────────────────
 
-const ROLE_REDIRECTS = {
+export const ROLE_REDIRECTS = {
   admin:      '/dashboard',
   superadmin: '/dashboard',
   editor:     '/dashboard',
