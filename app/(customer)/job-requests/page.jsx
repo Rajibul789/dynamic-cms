@@ -16,12 +16,50 @@ import {
   XIcon, StarIcon, VerifiedIcon, CloseIcon,
 }                                         from '@/components/icons';
 
+// ── SVG icons (replacing emojis — Part 8) ────────────────────────────────────
+
+function PinIcon({ className }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24"
+         stroke="currentColor" strokeWidth={2}>
+      <path strokeLinecap="round" strokeLinejoin="round"
+        d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" />
+      <path strokeLinecap="round" strokeLinejoin="round"
+        d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z" />
+    </svg>
+  );
+}
+
+function CalendarIcon({ className }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24"
+         stroke="currentColor" strokeWidth={2}>
+      <path strokeLinecap="round" strokeLinejoin="round"
+        d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 9v7.5" />
+    </svg>
+  );
+}
+
+function CurrencyIcon({ className }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24"
+         stroke="currentColor" strokeWidth={2}>
+      <path strokeLinecap="round" strokeLinejoin="round"
+        d="M12 6v12m-3-2.818l.879.659c1.171.879 3.07.879 4.242 0 1.172-.879 1.172-2.303 0-3.182C13.536 12.219 12.768 12 12 12c-.725 0-1.45-.22-2.003-.659-1.106-.879-1.106-2.303 0-3.182s2.9-.879 4.006 0l.415.33M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+    </svg>
+  );
+}
+
+// ── Status styles ─────────────────────────────────────────────────────────────
+
 const STATUS_STYLES = {
   open:     { label: 'Awaiting Quotes', cls: 'bg-amber-100  text-amber-700  border-amber-200'  },
   quoted:   { label: 'Quotes Received', cls: 'bg-blue-100   text-blue-700   border-blue-200'   },
   accepted: { label: 'Booking Created', cls: 'bg-green-100  text-green-700  border-green-200'  },
   closed:   { label: 'Closed',          cls: 'bg-gray-100   text-gray-500   border-gray-200'   },
 };
+
+// ── Star rating ───────────────────────────────────────────────────────────────
 
 function StarRating({ rating, reviewCount }) {
   return (
@@ -45,13 +83,13 @@ function StarRating({ rating, reviewCount }) {
 }
 
 // ── Quote card ────────────────────────────────────────────────────────────────
+
 function QuoteCard({ quote, request, customer, onAccept, onReject, accepting, rejecting }) {
   if (quote.status === 'rejected') {
     return (
       <div className="bg-gray-50 border border-gray-200 rounded-2xl p-4 opacity-60">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gray-200 flex items-center
-                          justify-center">
+          <div className="w-10 h-10 rounded-xl bg-gray-200 flex items-center justify-center">
             <XIcon className="w-5 h-5 text-gray-400" />
           </div>
           <div>
@@ -177,6 +215,7 @@ function QuoteCard({ quote, request, customer, onAccept, onReject, accepting, re
 }
 
 // ── Request detail drawer ─────────────────────────────────────────────────────
+
 function RequestDetail({ request, customer, onClose }) {
   const {
     requestQuotes, requestQuotesLoading,
@@ -249,25 +288,36 @@ function RequestDetail({ request, customer, onClose }) {
             </div>
           </div>
           <button onClick={onClose}
-                  className="p-2 rounded-xl text-gray-400 hover:bg-gray-100">
+                  className="p-2 rounded-xl text-gray-400 hover:bg-gray-100 transition-colors">
             <CloseIcon className="w-5 h-5" />
           </button>
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
 
-          {/* Request summary */}
+          {/* Request summary — Part 8: SVG icons replace 📍 📅 💰 */}
           <div className="bg-gray-50 rounded-2xl p-4 space-y-2 text-sm">
             <p className="text-gray-700 leading-relaxed">{request.description}</p>
             <div className="flex flex-wrap gap-4 text-xs text-gray-500 pt-1">
-              {request.address && <span>📍 {request.address}</span>}
+              {request.address && (
+                <span className="flex items-center gap-1">
+                  <PinIcon className="w-3.5 h-3.5 shrink-0 text-gray-400" />
+                  {request.address}
+                </span>
+              )}
               {request.preferredDate && (
-                <span>📅 {new Date(request.preferredDate).toLocaleString('en-IN', {
-                  dateStyle: 'medium', timeStyle: 'short',
-                })}</span>
+                <span className="flex items-center gap-1">
+                  <CalendarIcon className="w-3.5 h-3.5 shrink-0 text-gray-400" />
+                  {new Date(request.preferredDate).toLocaleString('en-IN', {
+                    dateStyle: 'medium', timeStyle: 'short',
+                  })}
+                </span>
               )}
               {request.budget && (
-                <span>💰 Budget: {formatPrice(request.budget)}</span>
+                <span className="flex items-center gap-1">
+                  <CurrencyIcon className="w-3.5 h-3.5 shrink-0 text-gray-400" />
+                  Budget: {formatPrice(request.budget)}
+                </span>
               )}
             </div>
           </div>
@@ -421,22 +471,22 @@ export default function CustomerJobRequestsPage() {
         <button
           onClick={() => setShowModal(true)}
           className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-white
-                     text-sm font-semibold shadow-md transition-all bg-blue-600
-                     hover:bg-blue-700"
+                     text-sm font-semibold shadow-md bg-blue-600 hover:bg-blue-700
+                     transition-colors"
         >
           <PlusIcon className="w-4 h-4" />
           Post New Request
         </button>
       </div>
 
-      {/* Filter tabs — now includes history (all statuses) */}
+      {/* Filter tabs */}
       <div className="flex gap-1 bg-gray-100 rounded-xl p-1 flex-wrap">
         {[
-          { id: 'all',      label: `All (${counts.all})`             },
-          { id: 'open',     label: `Waiting (${counts.open})`        },
-          { id: 'quoted',   label: `Quotes (${counts.quoted})`       },
-          { id: 'accepted', label: `Booked (${counts.accepted})`     },
-          { id: 'closed',   label: `Closed (${counts.closed})`       },
+          { id: 'all',      label: `All (${counts.all})`           },
+          { id: 'open',     label: `Waiting (${counts.open})`      },
+          { id: 'quoted',   label: `Quotes (${counts.quoted})`     },
+          { id: 'accepted', label: `Booked (${counts.accepted})`   },
+          { id: 'closed',   label: `Closed (${counts.closed})`     },
         ].map(({ id, label }) => (
           <button
             key={id}
@@ -460,7 +510,8 @@ export default function CustomerJobRequestsPage() {
 
       {/* Empty */}
       {!customerRequestsLoading && filtered.length === 0 && (
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-12 text-center">
+        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm
+                        p-12 text-center">
           <div className="w-16 h-16 bg-blue-50 rounded-2xl flex items-center
                           justify-center mx-auto mb-4">
             <svg className="w-8 h-8 text-blue-400" fill="none" viewBox="0 0 24 24"
@@ -475,7 +526,7 @@ export default function CustomerJobRequestsPage() {
                    3c-2.115 0-4.198.137-6.24.402-1.608.209-2.76 1.614-2.76 3.235v6.226
                    c0 1.621 1.152 3.026 2.76 3.235.577.075 1.157.14 1.74.194V21
                    l4.155-4.155" />
-            </svg>
+          </svg>
           </div>
           <p className="font-semibold text-gray-500 mb-1">
             {statusFilter === 'all' ? 'No requests yet' : `No ${statusFilter} requests`}
@@ -511,18 +562,32 @@ export default function CustomerJobRequestsPage() {
                   <p className="text-gray-500 text-sm mt-0.5 line-clamp-2">
                     {req.description}
                   </p>
-                  {/* Date + address */}
+
+                  {/* Meta row — Part 8: SVG icons replace 📍 📅 */}
                   <div className="flex flex-wrap gap-3 mt-1.5 text-xs text-gray-400">
                     {req.preferredDate && (
-                      <span>
-                        📅 {new Date(req.preferredDate).toLocaleDateString('en-IN', {
+                      <span className="flex items-center gap-1">
+                        <CalendarIcon className="w-3 h-3 shrink-0" />
+                        {new Date(req.preferredDate).toLocaleDateString('en-IN', {
                           month: 'short', day: 'numeric',
                         })}
                       </span>
                     )}
-                    {req.address && <span className="truncate max-w-xs">📍 {req.address}</span>}
+                    {req.address && (
+                      <span className="flex items-center gap-1 truncate max-w-xs">
+                        <PinIcon className="w-3 h-3 shrink-0" />
+                        {req.address}
+                      </span>
+                    )}
+                    {req.budget && (
+                      <span className="flex items-center gap-1">
+                        <CurrencyIcon className="w-3 h-3 shrink-0" />
+                        Budget: {formatPrice(req.budget)}
+                      </span>
+                    )}
                   </div>
                 </div>
+
                 {(req.quotesCount ?? 0) > 0 && (
                   <div className="text-right shrink-0">
                     <p className="text-2xl font-bold text-blue-600">{req.quotesCount}</p>

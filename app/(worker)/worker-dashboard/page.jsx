@@ -39,13 +39,6 @@ function formatDateShort(iso) {
 // ─── Profile completion banner ────────────────────────────────────────────────
 
 function ProfileBanner({ profile }) {
-  /**
-   * FIX — Profile completion % bug:
-   * Previously checked `profile?.location?.lat` which is null for manually
-   * entered addresses (they only have `address`, no GPS coordinates).
-   * Now checks `profile?.location?.lat || profile?.location?.address` so
-   * manual addresses count toward profile completion.
-   */
   const steps = [
     { label: 'Profile image',   done: !!profile?.profileImageUrl                              },
     { label: 'Bio (20+ chars)', done: (profile?.bio?.length ?? 0) >= 20                       },
@@ -74,12 +67,26 @@ function ProfileBanner({ profile }) {
             {steps.map(({ label, done }) => (
               <span
                 key={label}
-                className={`px-2 py-0.5 rounded-full text-xs font-medium
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full
+                            text-xs font-medium
                             ${done
                               ? 'bg-green-100 text-green-700'
                               : 'bg-amber-100 text-amber-700'}`}
               >
-                {done ? '✓ ' : '○ '}{label}
+                {/* Part 8: SVG icons instead of ✓ and ○ text chars */}
+                {done ? (
+                  <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24"
+                       stroke="currentColor" strokeWidth={2.5}>
+                    <path strokeLinecap="round" strokeLinejoin="round"
+                      d="M4.5 12.75l6 6 9-13.5" />
+                  </svg>
+                ) : (
+                  <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24"
+                       stroke="currentColor" strokeWidth={2}>
+                    <circle cx="12" cy="12" r="9" />
+                  </svg>
+                )}
+                {label}
               </span>
             ))}
           </div>

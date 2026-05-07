@@ -8,7 +8,7 @@ const MAINTENANCE_TTL  = 30_000;
 async function getMaintenanceStatus(origin) {
   const now = Date.now();
   if (now < maintenanceCache.expiresAt) {
-    return { mode: maintenanceCache.mode, message: maintenanceCache.message };
+    return { mode: maintenanceCache.mode };
   }
   try {
     const res = await fetch(`${origin}/api/system/status`, {
@@ -19,12 +19,12 @@ async function getMaintenanceStatus(origin) {
       maintenanceCache.mode      = data.maintenanceMode    ?? false;
       maintenanceCache.message   = data.maintenanceMessage ?? '';
       maintenanceCache.expiresAt = now + MAINTENANCE_TTL;
-      return { mode: maintenanceCache.mode, message: maintenanceCache.message };
+      return { mode: maintenanceCache.mode };
     }
   } catch {
-    // Fail open
+    // Fail open — never block traffic if status check fails
   }
-  return { mode: maintenanceCache.mode, message: maintenanceCache.message };
+  return { mode: maintenanceCache.mode };
 }
 
 // ─── Route classification ─────────────────────────────────────────────────────
@@ -46,18 +46,18 @@ const CUSTOMER_PREFIXES = [
   '/customer-bookings',
   '/customer-profile',
   '/job-requests',
-  '/jobs',          // ← alias redirect → /job-requests
-  '/chats',         // ← Part 2: customer chat list
+  '/jobs',
+  '/chats',
 ];
 
 const WORKER_PREFIXES = [
   '/worker-dashboard',
   '/worker-profile',
   '/job-board',
-  '/worker-chats',  // ← Part 2: worker chat list
+  '/worker-chats',
 ];
 
-// Paths that bypass maintenance check
+// Routes that bypass maintenance check
 const MAINTENANCE_BYPASS = [
   '/_next',
   '/favicon',
@@ -91,7 +91,6 @@ export async function middleware(req) {
 
   if (!shouldBypass) {
     const { mode: isMaintenance } = await getMaintenanceStatus(req.nextUrl.origin);
-
     if (isMaintenance) {
       if (pathname.startsWith('/api/')) {
         return NextResponse.json(
@@ -119,8 +118,8 @@ export async function middleware(req) {
     const userRole = req.cookies.get('user_role')?.value;
 
     if (!session || !userRole) {
-      if (isAdmin)  return NextResponse.redirect(new URL('/admin/login', req.url));
-      if (isWorker) return NextResponse.redirect(new URL('/worker/login', req.url));
+      if (isAdmin)  return NextResponse.redirect(new URL('/admin/login',   req.url));
+      if (isWorker) return NextResponse.redirect(new URL('/worker/login',  req.url));
       return NextResponse.redirect(loginUrl);
     }
 
@@ -154,7 +153,7 @@ export async function middleware(req) {
     const role        = String(payload.role ?? 'customer').toLowerCase();
     const isAdminRole = ['admin', 'superadmin', 'editor'].includes(role);
 
-    if (isAdmin    && !isAdminRole)       return NextResponse.redirect(new URL(ROLE_HOME[role] ?? '/auth/login', req.url));
+    if (isAdmin    && !isAdminRole)        return NextResponse.redirect(new URL(ROLE_HOME[role] ?? '/auth/login', req.url));
     if (isCustomer && role !== 'customer') return NextResponse.redirect(new URL(ROLE_HOME[role] ?? '/auth/login', req.url));
     if (isWorker   && role !== 'worker')   return NextResponse.redirect(new URL(ROLE_HOME[role] ?? '/auth/login', req.url));
 
@@ -170,7 +169,7 @@ export async function middleware(req) {
 
 export const config = {
   matcher: [
-    // Admin
+    // Admin routes
     '/dashboard/:path*',
     '/pages/:path*',
     '/media/:path*',
@@ -180,24 +179,25 @@ export const config = {
     '/workers-admin/:path*',
     '/bookings/:path*',
     '/admin-job-requests/:path*',
-    // Customer
+    // Customer routes
     '/customer-dashboard/:path*',
     '/customer-bookings/:path*',
-    '/customer-profile/:path*',   // ← NEW
+    '/customer-profile/:path*',
     '/job-requests/:path*',
     '/jobs/:path*',
     '/chats/:path*',
-    // Worker
+    // Worker routes
     '/worker-dashboard/:path*',
     '/worker-profile/:path*',
     '/job-board/:path*',
     '/worker-chats/:path*',
-    // Public (maintenance + API)
+    // API + auth (for maintenance check)
     '/api/:path*',
-    '/home',
-    '/services',
-    '/service',
     '/auth/:path*',
     '/worker/login',
+    // Public pages that need maintenance check
+    // NOTE: '/' is NOT here — root is always public
+    '/services',
+    '/service',
   ],
 };

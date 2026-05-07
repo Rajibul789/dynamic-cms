@@ -8,6 +8,7 @@ import { useBookingStore }               from '@/store/bookingStore';
 import { useJobRequestStore }            from '@/store/jobRequestStore';
 import NearbyWorkers                     from '@/components/public/NearbyWorkers';
 import NotificationBell                  from '@/components/public/NotificationBell';
+import ReviewModal                       from '@/components/public/ReviewModal';
 import LoadingSpinner                    from '@/components/shared/LoadingSpinner';
 import { formatPrice }                   from '@/lib/pricing';
 import {
@@ -15,7 +16,6 @@ import {
   LogoutIcon, UserIcon, StarIcon,
 }                                        from '@/components/icons';
 
-// ── Booking status badge ───────────────────────────────────────────────────────
 const STATUS_CLS = {
   pending:   'bg-amber-100  text-amber-700',
   accepted:  'bg-blue-100   text-blue-700',
@@ -23,7 +23,6 @@ const STATUS_CLS = {
   cancelled: 'bg-gray-100   text-gray-500',
 };
 
-// ── Job request status badge ───────────────────────────────────────────────────
 const JOB_STATUS_CLS = {
   open:     'bg-amber-100  text-amber-700',
   quoted:   'bg-blue-100   text-blue-700',
@@ -31,29 +30,38 @@ const JOB_STATUS_CLS = {
   closed:   'bg-gray-100   text-gray-500',
 };
 
+function LocationPinIcon({ className }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24"
+         stroke="currentColor" strokeWidth={2}>
+      <path strokeLinecap="round" strokeLinejoin="round"
+        d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" />
+      <path strokeLinecap="round" strokeLinejoin="round"
+        d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z" />
+    </svg>
+  );
+}
+
 export default function CustomerDashboardPage() {
   const { user, logout } = usePublicAuthStore();
 
   const {
-    publicWorkers,
-    publicWorkersLoading,
-    subscribePublicWorkers,
-    unsubscribePublicWorkers,
+    publicWorkers, publicWorkersLoading,
+    subscribePublicWorkers, unsubscribePublicWorkers,
   } = useUserStore();
 
   const {
-    customerBookings,
-    customerBookingsLoading,
-    subscribeCustomerBookings,
-    unsubscribeCustomerBookings,
+    customerBookings, customerBookingsLoading,
+    subscribeCustomerBookings, unsubscribeCustomerBookings,
   } = useBookingStore();
 
   const {
-    customerRequests,
-    customerRequestsLoading,
-    subscribeCustomerRequests,
-    unsubscribeCustomerRequests,
+    customerRequests, customerRequestsLoading,
+    subscribeCustomerRequests, unsubscribeCustomerRequests,
   } = useJobRequestStore();
+
+  // Part 7: review modal state
+  const [reviewTarget, setReviewTarget] = useState(null);
 
   useEffect(() => {
     subscribePublicWorkers();
@@ -71,21 +79,17 @@ export default function CustomerDashboardPage() {
     };
   }, [user?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /**
-   * Part 4: Pre-sort workers by stored location so the first render
-   * already shows nearest workers.
-   */
+  // Part 4: pre-sort workers by stored location
   const workersForDisplay = useMemo(() => {
     const lat = user?.location?.lat;
     const lng = user?.location?.lng;
     if (!lat || !lng || publicWorkers.length === 0) return publicWorkers;
-
     return [...publicWorkers]
       .map((w) => {
         if (!w.location?.lat || !w.location?.lng) return { ...w, distance: Infinity };
         const dLat = ((w.location.lat - lat) * Math.PI) / 180;
         const dLng = ((w.location.lng - lng) * Math.PI) / 180;
-        const a    =
+        const a =
           Math.sin(dLat / 2) ** 2 +
           Math.cos((lat * Math.PI) / 180) *
             Math.cos((w.location.lat * Math.PI) / 180) *
@@ -95,28 +99,19 @@ export default function CustomerDashboardPage() {
       .sort((a, b) => (a.distance ?? Infinity) - (b.distance ?? Infinity));
   }, [publicWorkers, user?.location?.lat, user?.location?.lng]);
 
-  // Summary counts
   const activeBookings = customerBookings.filter(
     (b) => b.status === 'pending' || b.status === 'accepted',
   ).length;
   const openRequests = customerRequests.filter(
     (r) => r.status === 'open' || r.status === 'quoted',
   ).length;
-
-  // Recent items (5 most recent of each)
-  const recentBookings = useMemo(
-    () => [...customerBookings].slice(0, 5),
-    [customerBookings],
-  );
-  const recentRequests = useMemo(
-    () => [...customerRequests].slice(0, 5),
-    [customerRequests],
-  );
+  const recentBookings = useMemo(() => [...customerBookings].slice(0, 5), [customerBookings]);
+  const recentRequests = useMemo(() => [...customerRequests].slice(0, 5), [customerRequests]);
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-8">
 
-      {/* ── Header ────────────────────────────────────────────────────── */}
+      {/* Header */}
       <div className="flex items-start justify-between flex-wrap gap-4">
         <div>
           <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-1">
@@ -125,29 +120,21 @@ export default function CustomerDashboardPage() {
           <h1 className="text-3xl font-bold text-gray-900">
             Welcome back, {user?.name?.split(' ')[0] ?? 'there'}!
           </h1>
-          <p className="text-gray-400 mt-1 text-sm">
+          <p className="text-gray-400 mt-1 text-sm flex items-center gap-1.5 flex-wrap">
             Find skilled professionals and manage your service requests.
+            {/* Part 8: replaced 📍 emoji with SVG icon */}
             {user?.location?.address && (
-              <span className="ml-2 inline-flex items-center gap-1 text-blue-500
-                               font-medium text-xs">
-                <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24"
-                     stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round"
-                    d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" />
-                  <path strokeLinecap="round" strokeLinejoin="round"
-                    d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z" />
-                </svg>
+              <span className="inline-flex items-center gap-1 text-blue-500 font-medium
+                               text-xs">
+                <LocationPinIcon className="w-3 h-3" />
                 {user.location.address}
               </span>
             )}
           </p>
         </div>
 
-        {/* Right-side actions */}
         <div className="flex items-center gap-2 flex-wrap">
           <NotificationBell />
-
-          {/* Part 5: My Profile link */}
           <Link
             href="/customer-profile"
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl border
@@ -157,7 +144,6 @@ export default function CustomerDashboardPage() {
             <UserIcon className="w-4 h-4" />
             My Profile
           </Link>
-
           <button
             onClick={logout}
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl border
@@ -170,7 +156,7 @@ export default function CustomerDashboardPage() {
         </div>
       </div>
 
-      {/* ── Quick stats ───────────────────────────────────────────────── */}
+      {/* Stats */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         {[
           {
@@ -189,10 +175,10 @@ export default function CustomerDashboardPage() {
             label: 'Open Requests',
             value: openRequests,
             icon:  (
-              <svg className="w-5 h-5 text-purple-500" fill="none"
-                   viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+              <svg className="w-5 h-5 text-purple-500" fill="none" viewBox="0 0 24 24"
+                   stroke="currentColor" strokeWidth={1.75}>
                 <path strokeLinecap="round" strokeLinejoin="round"
-                  d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 002.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 00-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 00.75-.75 2.25 2.25 0 00-.1-.664m-5.8 0A2.251 2.251 0 0113.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25zM6.75 12h.008v.008H6.75V12zm0 3h.008v.008H6.75V15zm0 3h.008v.008H6.75V18z" />
+                  d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 002.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 00-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 00.75-.75 2.25 2.25 0 00-.1-.664m-5.8 0A2.251 2.251 0 0113.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25z" />
               </svg>
             ),
             bg: 'bg-purple-50',
@@ -201,8 +187,8 @@ export default function CustomerDashboardPage() {
             label: 'Verified Pros',
             value: publicWorkers.filter((w) => w.isVerified).length,
             icon:  (
-              <svg className="w-5 h-5 text-emerald-500" fill="none"
-                   viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+              <svg className="w-5 h-5 text-emerald-500" fill="none" viewBox="0 0 24 24"
+                   stroke="currentColor" strokeWidth={1.75}>
                 <path strokeLinecap="round" strokeLinejoin="round"
                   d="M9 12.75L11.25 15 15 9.75M21 12c0 1.268-.63 2.39-1.593 3.068a3.745 3.745 0 01-1.043 3.296 3.745 3.745 0 01-3.296 1.043A3.745 3.745 0 0112 21c-1.268 0-2.39-.63-3.068-1.593a3.746 3.746 0 01-3.296-1.043 3.745 3.745 0 01-1.043-3.296A3.745 3.745 0 013 12c0-1.268.63-2.39 1.593-3.068a3.745 3.745 0 011.043-3.296 3.746 3.746 0 013.296-1.043A3.746 3.746 0 0112 3c1.268 0 2.39.63 3.068 1.593a3.746 3.746 0 013.296 1.043 3.746 3.746 0 011.043 3.296A3.745 3.745 0 0121 12z" />
               </svg>
@@ -222,19 +208,15 @@ export default function CustomerDashboardPage() {
         ))}
       </div>
 
-      {/* ── Quick actions ─────────────────────────────────────────────── */}
+      {/* Quick actions */}
       <div>
         <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-4">
           Quick Actions
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-
-          {/* Job Requests */}
-          <Link
-            href="/job-requests"
-            className="group bg-white rounded-2xl border border-gray-100 shadow-sm p-6
-                       hover:shadow-md hover:border-blue-200 transition-all duration-200"
-          >
+          <Link href="/job-requests"
+                className="group bg-white rounded-2xl border border-gray-100 shadow-sm
+                           p-6 hover:shadow-md hover:border-blue-200 transition-all">
             <div className="flex items-center justify-between mb-3">
               <div className="w-12 h-12 bg-blue-100 rounded-2xl flex items-center
                               justify-center">
@@ -244,17 +226,12 @@ export default function CustomerDashboardPage() {
                                          group-hover:translate-x-0.5 transition-all" />
             </div>
             <h3 className="font-bold text-gray-900 mb-1">My Job Requests</h3>
-            <p className="text-gray-500 text-sm leading-relaxed">
-              Post a request, compare quotes, and book.
-            </p>
+            <p className="text-gray-500 text-sm">Post a request, compare quotes, and book.</p>
           </Link>
 
-          {/* Browse Workers */}
-          <Link
-            href="/services"
-            className="group bg-white rounded-2xl border border-gray-100 shadow-sm p-6
-                       hover:shadow-md hover:border-emerald-200 transition-all duration-200"
-          >
+          <Link href="/services"
+                className="group bg-white rounded-2xl border border-gray-100 shadow-sm
+                           p-6 hover:shadow-md hover:border-emerald-200 transition-all">
             <div className="flex items-center justify-between mb-3">
               <div className="w-12 h-12 bg-emerald-100 rounded-2xl flex items-center
                               justify-center">
@@ -264,54 +241,46 @@ export default function CustomerDashboardPage() {
                                          group-hover:translate-x-0.5 transition-all" />
             </div>
             <h3 className="font-bold text-gray-900 mb-1">Browse Workers</h3>
-            <p className="text-gray-500 text-sm leading-relaxed">
-              Find professionals near you and book directly.
-            </p>
+            <p className="text-gray-500 text-sm">Find professionals near you.</p>
           </Link>
 
-          {/* My Chats */}
-          <Link
-            href="/chats"
-            className="group bg-white rounded-2xl border border-gray-100 shadow-sm p-6
-                       hover:shadow-md hover:border-purple-200 transition-all duration-200"
-          >
+          <Link href="/chats"
+                className="group bg-white rounded-2xl border border-gray-100 shadow-sm
+                           p-6 hover:shadow-md hover:border-purple-200 transition-all">
             <div className="flex items-center justify-between mb-3">
               <div className="w-12 h-12 bg-purple-100 rounded-2xl flex items-center
                               justify-center">
-                <svg className="w-6 h-6 text-purple-600" fill="none"
-                     viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+                <svg className="w-6 h-6 text-purple-600" fill="none" viewBox="0 0 24 24"
+                     stroke="currentColor" strokeWidth={1.75}>
                   <path strokeLinecap="round" strokeLinejoin="round"
                     d="M20.25 8.511c.884.284 1.5 1.128 1.5 2.097v4.286c0 1.136-.847
                        2.1-1.98 2.193-.34.027-.68.052-1.02.072v3.091l-3-3c-1.354
                        0-2.694-.055-4.02-.163a2.115 2.115 0 01-.825-.242m9.345-8.334
                        a2.126 2.126 0 00-.476-.095 48.64 48.64 0 00-8.048 0c-1.131.094
                        -1.976 1.057-1.976 2.192v4.286c0 .837.46 1.58 1.155 1.951m9.345
-                       -8.334V6.637c0-1.621-1.152-3.026-2.76-3.235A48.455 48.455 0 0011.25
-                       3c-2.115 0-4.198.137-6.24.402-1.608.209-2.76 1.614-2.76 3.235v6.226
-                       c0 1.621 1.152 3.026 2.76 3.235.577.075 1.157.14 1.74.194V21
-                       l4.155-4.155" />
+                       -8.334V6.637c0-1.621-1.152-3.026-2.76-3.235A48.455 48.455 0
+                       0011.25 3c-2.115 0-4.198.137-6.24.402-1.608.209-2.76 1.614-2.76
+                       3.235v6.226c0 1.621 1.152 3.026 2.76 3.235.577.075 1.157.14
+                       1.74.194V21l4.155-4.155" />
                 </svg>
               </div>
               <ArrowRightIcon className="w-5 h-5 text-gray-300 group-hover:text-purple-500
                                          group-hover:translate-x-0.5 transition-all" />
             </div>
             <h3 className="font-bold text-gray-900 mb-1">My Chats</h3>
-            <p className="text-gray-500 text-sm leading-relaxed">
-              Discuss job details and agree on prices.
-            </p>
+            <p className="text-gray-500 text-sm">Discuss details and agree on prices.</p>
           </Link>
         </div>
       </div>
 
-      {/* ── Booking history (Part 5) ──────────────────────────────────── */}
+      {/* Recent bookings — Part 7: "Leave Review" button for completed */}
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
           <h2 className="font-bold text-gray-900">Recent Bookings</h2>
           <Link href="/customer-bookings"
                 className="text-blue-600 text-sm font-semibold hover:underline
                            flex items-center gap-1">
-            View all
-            <ArrowRightIcon className="w-3.5 h-3.5" />
+            View all <ArrowRightIcon className="w-3.5 h-3.5" />
           </Link>
         </div>
 
@@ -333,8 +302,8 @@ export default function CustomerDashboardPage() {
           <div className="divide-y divide-gray-50">
             {recentBookings.map((booking) => (
               <div key={booking.id}
-                   className="flex items-center gap-4 px-6 py-4
-                              hover:bg-gray-50 transition-colors">
+                   className="flex items-center gap-4 px-6 py-4 hover:bg-gray-50
+                              transition-colors">
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <p className="font-semibold text-gray-900 text-sm truncate">
@@ -347,17 +316,33 @@ export default function CustomerDashboardPage() {
                   </div>
                   <p className="text-gray-400 text-xs mt-0.5">{booking.categoryName}</p>
                 </div>
-                <div className="text-right shrink-0">
-                  <p className="font-bold text-gray-900 text-sm">
-                    {formatPrice(booking.priceQuoted)}
-                  </p>
-                  <p className="text-gray-400 text-xs">
-                    {booking.createdAt
-                      ? new Date(booking.createdAt).toLocaleDateString('en-IN', {
-                          month: 'short', day: 'numeric',
-                        })
-                      : ''}
-                  </p>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {/* Part 7: Leave Review for completed bookings */}
+                  {booking.status === 'completed' && (
+                    <button
+                      onClick={() => setReviewTarget(booking)}
+                      className="flex items-center gap-1 px-3 py-1.5 rounded-lg
+                                 bg-amber-50 border border-amber-200 text-amber-700
+                                 text-xs font-semibold hover:bg-amber-100 transition-colors"
+                    >
+                      <StarIcon className="w-3.5 h-3.5" />
+                      Review
+                    </button>
+                  )}
+
+                  <div className="text-right">
+                    <p className="font-bold text-gray-900 text-sm">
+                      {formatPrice(booking.priceQuoted)}
+                    </p>
+                    <p className="text-gray-400 text-xs">
+                      {booking.createdAt
+                        ? new Date(booking.createdAt).toLocaleDateString('en-IN', {
+                            month: 'short', day: 'numeric',
+                          })
+                        : ''}
+                    </p>
+                  </div>
                 </div>
               </div>
             ))}
@@ -365,15 +350,14 @@ export default function CustomerDashboardPage() {
         )}
       </div>
 
-      {/* ── Job request history (Part 5) ──────────────────────────────── */}
+      {/* Recent job requests */}
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
           <h2 className="font-bold text-gray-900">Recent Job Requests</h2>
           <Link href="/job-requests"
                 className="text-blue-600 text-sm font-semibold hover:underline
                            flex items-center gap-1">
-            View all
-            <ArrowRightIcon className="w-3.5 h-3.5" />
+            View all <ArrowRightIcon className="w-3.5 h-3.5" />
           </Link>
         </div>
 
@@ -386,14 +370,7 @@ export default function CustomerDashboardPage() {
             <svg className="w-10 h-10 text-gray-200 mx-auto mb-3" fill="none"
                  viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
               <path strokeLinecap="round" strokeLinejoin="round"
-                d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 002.25-2.25
-                   V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 00-1.123-.08
-                   m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0
-                   00.75-.75 2.25 2.25 0 00-.1-.664m-5.8 0A2.251 2.251 0 0113.5 2.25H15
-                   c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095
-                   4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125
-                   1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504
-                   1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25z" />
+                d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 002.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 00-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 00.75-.75 2.25 2.25 0 00-.1-.664m-5.8 0A2.251 2.251 0 0113.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25z" />
             </svg>
             <p className="text-gray-500 font-medium text-sm">No job requests yet</p>
             <Link href="/job-requests"
@@ -406,8 +383,8 @@ export default function CustomerDashboardPage() {
           <div className="divide-y divide-gray-50">
             {recentRequests.map((req) => (
               <div key={req.id}
-                   className="flex items-center gap-4 px-6 py-4
-                              hover:bg-gray-50 transition-colors">
+                   className="flex items-center gap-4 px-6 py-4 hover:bg-gray-50
+                              transition-colors">
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <p className="font-semibold text-gray-900 text-sm truncate">
@@ -418,9 +395,7 @@ export default function CustomerDashboardPage() {
                       {req.status.charAt(0).toUpperCase() + req.status.slice(1)}
                     </span>
                   </div>
-                  <p className="text-gray-400 text-xs mt-0.5 truncate">
-                    {req.description}
-                  </p>
+                  <p className="text-gray-400 text-xs mt-0.5 truncate">{req.description}</p>
                 </div>
                 <div className="text-right shrink-0">
                   <p className="font-semibold text-blue-700 text-sm">
@@ -440,7 +415,7 @@ export default function CustomerDashboardPage() {
         )}
       </div>
 
-      {/* ── Workers near you ──────────────────────────────────────────── */}
+      {/* Workers near you */}
       <div>
         <div className="flex items-center justify-between mb-4">
           <div>
@@ -472,6 +447,15 @@ export default function CustomerDashboardPage() {
           />
         )}
       </div>
+
+      {/* Part 7: Review modal triggered from recent bookings */}
+      {reviewTarget && (
+        <ReviewModal
+          booking={reviewTarget}
+          onClose={() => setReviewTarget(null)}
+          onSuccess={() => setReviewTarget(null)}
+        />
+      )}
     </div>
   );
 }
