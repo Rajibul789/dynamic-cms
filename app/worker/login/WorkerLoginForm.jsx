@@ -68,7 +68,7 @@ export default function WorkerLoginForm() {
     console.debug('[WorkerLogin] Attempting login for:', email);
 
     try {
-      const user = await login(email, password);
+      const { user } = await login(email, password);
 
       // PART 5: Debug log — remove after confirming fix
       console.debug('[WorkerLogin] Login resolved. uid:', user?.uid, 'role:', user?.role);

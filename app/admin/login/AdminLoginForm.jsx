@@ -23,7 +23,7 @@ export default function AdminLoginForm() {
   const searchParams = useSearchParams();
   const redirectTo   = searchParams.get('redirect') ?? '/dashboard';
 
-  const { login } = usePublicAuthStore();
+  const { adminLogin } = usePublicAuthStore();
 
   const [serverError, setServerError] = useState('');
   const [isLocked,    setIsLocked]    = useState(false);
@@ -63,17 +63,7 @@ export default function AdminLoginForm() {
     setServerError('');
 
     try {
-      const user = await login(email, password);
-
-      // Admin login strictly rejects non-admin roles
-      const isAdmin = ['admin', 'superadmin', 'editor'].includes(user.role);
-      if (!isAdmin) {
-        const { logout } = usePublicAuthStore.getState();
-        await logout();
-        setServerError('This account does not have admin access. Please use the correct login page.');
-        setSubmitting(false);
-        return;
-      }
+      const { user } = await adminLogin(email, password);
 
       clearBF();
       router.replace('/dashboard');

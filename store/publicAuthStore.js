@@ -33,18 +33,56 @@ function normalizeRole(raw) {
  */
 function mapAuthError(code) {
   const map = {
-    'auth/user-not-found':       'No account found with this email.',
-    'auth/wrong-password':       'Incorrect password. Please try again.',
-    'auth/email-already-in-use': 'An account with this email already exists.',
-    'auth/weak-password':        'Password must be at least 8 characters.',
-    'auth/invalid-email':        'Please enter a valid email address.',
-    'auth/too-many-requests':    'Too many attempts. Please wait a moment and try again.',
+    // Legacy codes (Firebase SDK < 9) — kept for safety
+    'auth/user-not-found':         'No account found with this email address.',
+    'auth/wrong-password':         'Incorrect password. Please try again.',
+    // Current codes (Firebase SDK 10+ with email-enumeration-protection)
+    'auth/invalid-credential':     'Incorrect email or password.',
+    // Other codes
+    'auth/invalid-email':          'Please enter a valid email address.',
+    'auth/email-already-in-use':   'An account with this email already exists.',
+    'auth/weak-password':          'Password must be at least 8 characters.',
+    'auth/too-many-requests':      'Too many attempts. Please wait a moment and try again.',
     'auth/network-request-failed': 'Network error. Check your connection and try again.',
-    'auth/invalid-credential':   'Incorrect email or password.',
-    'auth/user-disabled':        'This account has been disabled. Contact support.',
-    'auth/popup-closed-by-user': 'Sign-in was cancelled.',
+    'auth/user-disabled':          'This account has been disabled. Contact support.',
+    'auth/popup-closed-by-user':   'Sign-in was cancelled.',
+    'auth/operation-not-allowed':  'Email/password login is not enabled. Contact support.',
+    'auth/missing-password':       'Please enter your password.',
   };
-  return map[code] ?? 'Authentication failed. Please try again.';
+
+  // If the code is unknown, try to extract it from raw Firebase message strings
+  // e.g. "Firebase: Error (auth/invalid-credential). (auth/invalid-credential)"
+  const resolved = map[code];
+  if (resolved) return resolved;
+
+  const match = typeof code === 'string' && code.match(/auth\/[\w-]+/);
+  if (match) return map[match[0]] ?? 'Authentication failed. Please try again.';
+
+  return 'Authentication failed. Please try again.';
+}
+
+/**
+ * After Firebase returns auth/invalid-credential (which covers both wrong
+ * email AND wrong password in SDK 10+), call the server-side check-email
+ * endpoint to determine which case it is and return a specific message.
+ * Falls back to the generic message if the request fails.
+ * @param {string} email
+ * @returns {Promise<string>}
+ */
+async function getSpecificCredentialError(email) {
+  try {
+    const res  = await fetch('/api/auth/check-email', {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify({ email }),
+    });
+    const data = await res.json();
+    if (data.exists === false) return 'No account found with this email address.';
+    if (data.exists === true)  return 'Incorrect password. Please try again.';
+  } catch {
+    // Network failure — fall through to generic message
+  }
+  return 'Incorrect email or password.';
 }
 
 /**
@@ -232,7 +270,12 @@ export const usePublicAuthStore = create((set, get) => ({
       return { user: userObj, redirectTo: ROLE_REDIRECTS[role] ?? '/customer-dashboard' };
     } catch (err) {
       set({ loading: false });
-      const message = err.code ? mapAuthError(err.code) : err.message;
+      let message;
+      if (err.code === 'auth/invalid-credential') {
+        message = await getSpecificCredentialError(email);
+      } else {
+        message = err.code ? mapAuthError(err.code) : err.message;
+      }
       throw new Error(message);
     }
   },
@@ -270,7 +313,12 @@ export const usePublicAuthStore = create((set, get) => ({
       return { user: userObj, redirectTo: '/dashboard' };
     } catch (err) {
       set({ loading: false });
-      const message = err.code ? mapAuthError(err.code) : err.message;
+      let message;
+      if (err.code === 'auth/invalid-credential') {
+        message = await getSpecificCredentialError(email);
+      } else {
+        message = err.code ? mapAuthError(err.code) : err.message;
+      }
       throw new Error(message);
     }
   },

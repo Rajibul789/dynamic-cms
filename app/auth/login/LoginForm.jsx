@@ -75,7 +75,7 @@ export default function LoginForm() {
     console.debug('[CustomerLogin] Attempting login for:', email);
 
     try {
-      const user = await login(email, password);
+      const { user } = await login(email, password);
 
       // PART 5: Debug log — remove after confirming fix
       console.debug('[CustomerLogin] Resolved role:', user?.role);
