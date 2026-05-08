@@ -2,19 +2,17 @@
 const nextConfig = {
 
   // ── Experimental ──────────────────────────────────────────────────────────
+
   experimental: {
     // Reduces bundle size by only importing the specific functions used
     // from large packages instead of the entire library.
     // Before: import { doc } from 'firebase/firestore' → whole Firestore bundle
     // After:  only the `doc` function is included
-    //
-    // Note: 'firebase/storage' removed from this list — it is aliased to false
-    // in the webpack config below, so optimizing it here is redundant and could
-    // cause a conflict.
+    // NOTE: firebase/app, firebase/auth, firebase/firestore intentionally
+    // excluded — Firebase v9+ uses conditional exports, not barrel files.
+    // Adding them here conflicts with the dynamic import() pattern in
+    // publicAuthStore.js and causes signInWithEmailAndPassword to fail.
     optimizePackageImports: [
-      'firebase/app',
-      'firebase/auth',
-      'firebase/firestore',
       'react-hook-form',
       '@hookform/resolvers',
       'zod',
@@ -25,9 +23,7 @@ const nextConfig = {
       'lucide-react',
     ],
 
-    // Prevents these Node.js-only packages from being bundled into the client
-    // or Edge runtime. Correct key for Next.js 14.x — renamed to top-level
-    // serverExternalPackages in Next.js 15.
+    // Forces server components external packages to avoid Edge runtime errors
     serverComponentsExternalPackages: [
       'bcrypt',
       'sharp',
@@ -39,6 +35,7 @@ const nextConfig = {
   },
 
   // ── Image optimization ─────────────────────────────────────────────────────
+
   images: {
     formats: ['image/avif', 'image/webp'],
     remotePatterns: [
@@ -49,21 +46,22 @@ const nextConfig = {
       },
     ],
     // Avoid generating too many size variants — just what the UI uses
-    deviceSizes: [640, 750, 1080, 1200],
-    imageSizes:  [16, 32, 48, 64, 128, 256],
+    deviceSizes:    [640, 750, 1080, 1200],
+    imageSizes:     [16, 32, 48, 64, 128, 256],
   },
 
   // ── Security headers ───────────────────────────────────────────────────────
+
   async headers() {
     return [
       {
         source: '/(.*)',
         headers: [
-          { key: 'X-Content-Type-Options', value: 'nosniff'                          },
-          { key: 'X-Frame-Options',         value: 'SAMEORIGIN'                      },
-          { key: 'X-XSS-Protection',        value: '1; mode=block'                  },
-          { key: 'Referrer-Policy',         value: 'strict-origin-when-cross-origin' },
-          { key: 'Permissions-Policy',      value: 'camera=(), microphone=(), geolocation=(self)' },
+          { key: 'X-Content-Type-Options',  value: 'nosniff'          },
+          { key: 'X-Frame-Options',          value: 'SAMEORIGIN'       },
+          { key: 'X-XSS-Protection',         value: '1; mode=block'    },
+          { key: 'Referrer-Policy',          value: 'strict-origin-when-cross-origin' },
+          { key: 'Permissions-Policy',       value: 'camera=(), microphone=(), geolocation=(self)' },
         ],
       },
       {
@@ -77,36 +75,35 @@ const nextConfig = {
   },
 
   // ── Webpack optimizations ──────────────────────────────────────────────────
+
   webpack(config, { isServer }) {
-    // Alias unused Firebase client-side services to false so they are excluded
-    // from the browser bundle entirely. Only applied to the client build —
-    // the server build must not alias these in case any SSR code references them.
+    // Reduce bundle size by aliasing unused Firebase services
     if (!isServer) {
       config.resolve.alias = {
         ...config.resolve.alias,
-        // Using Cloudinary instead of Firebase Storage
-        'firebase/storage':        false,
-        // Analytics not used
-        'firebase/analytics':      false,
-        // Using Firestore — not Realtime Database
-        'firebase/database':       false,
-        // Remote Config not used
-        'firebase/remote-config':  false,
-        // Performance Monitoring not used
-        'firebase/performance':    false,
+        // We do not use Firebase Storage (using Cloudinary instead)
+        'firebase/storage': false,
+        // We do not use Firebase Analytics
+        'firebase/analytics': false,
+        // We do not use Firebase Realtime Database (using Firestore)
+        'firebase/database': false,
+        // We do not use Firebase Remote Config
+        'firebase/remote-config': false,
+        // We do not use Firebase Performance Monitoring
+        'firebase/performance': false,
       };
     }
     return config;
   },
 
   // ── Compiler options ───────────────────────────────────────────────────────
+
   compiler: {
-    // Strip all console calls in production except error and warn.
-    // console.debug and console.log in login forms are removed automatically.
+    // Remove console.log in production builds
     removeConsole: process.env.NODE_ENV === 'production'
       ? { exclude: ['error', 'warn'] }
       : false,
-  },
+  }
 };
 
 module.exports = nextConfig;

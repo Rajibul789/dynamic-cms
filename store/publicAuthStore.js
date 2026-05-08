@@ -50,11 +50,23 @@ function mapAuthError(code) {
     'auth/missing-password':       'Please enter your password.',
   };
 
-  // If the code is unknown, try to extract it from raw Firebase message strings
-  // e.g. "Firebase: Error (auth/invalid-credential). (auth/invalid-credential)"
-  const resolved = map[code];
+  // Firestore error codes — surface a meaningful message instead of the
+  // generic fallback when resolveUserDoc() encounters a backend error
+  const firestoreMap = {
+    'permission-denied':  'You do not have permission to access this account.',
+    'unavailable':        'Service temporarily unavailable. Please try again.',
+    'deadline-exceeded':  'Request timed out. Check your connection and try again.',
+    'cancelled':          'Request was cancelled. Please try again.',
+    'not-found':          'Account data not found. Please sign up first.',
+    'resource-exhausted': 'Too many requests. Please wait and try again.',
+    'internal':           'An internal error occurred. Please try again.',
+  };
+
+  const resolved = map[code] ?? firestoreMap[code];
   if (resolved) return resolved;
 
+  // Last resort: try to extract auth/ code from raw Firebase error strings
+  // e.g. "Firebase: Error (auth/invalid-credential). (auth/invalid-credential)"
   const match = typeof code === 'string' && code.match(/auth\/[\w-]+/);
   if (match) return map[match[0]] ?? 'Authentication failed. Please try again.';
 
@@ -106,14 +118,22 @@ function deleteCookie(name) {
  * Resolves a user's Firestore document.
  * Tries admins/ → users/ → workers/ in order (fallback chain).
  */
-async function resolveUserDoc(uid) {
+async function resolveUserDoc(uid, collections = ['users', 'workers', 'admins']) {
   const { db }          = await import('@/lib/firebase/config');
   const { doc, getDoc } = await import('firebase/firestore');
 
-  for (const col of ['admins', 'users', 'workers']) {
-    const snap = await getDoc(doc(db, col, uid));
-    if (snap.exists()) {
-      return { collection: col, data: snap.data() };
+  for (const col of collections) {
+    try {
+      const snap = await getDoc(doc(db, col, uid));
+      if (snap.exists()) {
+        return { collection: col, data: snap.data() };
+      }
+    } catch (err) {
+      // Skip collections we don't have permission to read (e.g. a customer
+      // trying to read admins/) — Firestore throws permission-denied instead
+      // of returning a "document not found". Continue to the next collection.
+      if (err.code === 'permission-denied') continue;
+      throw err; // re-throw unexpected errors
     }
   }
   return null;
@@ -291,7 +311,7 @@ export const usePublicAuthStore = create((set, get) => ({
       const credential = await signInWithEmailAndPassword(auth, email, password);
       const token      = await credential.user.getIdToken();
 
-      const resolved = await resolveUserDoc(credential.user.uid);
+      const resolved = await resolveUserDoc(credential.user.uid, ['admins', 'users']);
       const role     = normalizeRole(resolved?.data?.role);
       const isAdmin  = ['admin', 'superadmin', 'editor'].includes(role);
 
