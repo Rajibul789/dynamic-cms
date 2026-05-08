@@ -1,19 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
 
-  // ── External packages (server-only) ───────────────────────────────────────
-  // Moved out of experimental — this is the correct top-level key in Next.js 14.1+.
-  // Prevents these Node.js-only packages from being bundled into the client
-  // or Edge runtime, which would cause "Module not found" build errors.
-  serverExternalPackages: [
-    'bcrypt',
-    'sharp',
-    'multer',
-    'firebase-admin',
-    '@prisma/client',
-    'prisma',
-  ],
-
   // ── Experimental ──────────────────────────────────────────────────────────
   experimental: {
     // Reduces bundle size by only importing the specific functions used
@@ -36,6 +23,18 @@ const nextConfig = {
       '@dnd-kit/sortable',
       '@dnd-kit/utilities',
       'lucide-react',
+    ],
+
+    // Prevents these Node.js-only packages from being bundled into the client
+    // or Edge runtime. Correct key for Next.js 14.x — renamed to top-level
+    // serverExternalPackages in Next.js 15.
+    serverComponentsExternalPackages: [
+      'bcrypt',
+      'sharp',
+      'multer',
+      'firebase-admin',
+      '@prisma/client',
+      'prisma',
     ],
   },
 
