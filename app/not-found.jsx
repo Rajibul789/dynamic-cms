@@ -24,7 +24,7 @@ export default function GlobalNotFound() {
 
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
           <Link
-            href="/home"
+            href="/"
             className="inline-block px-6 py-3 rounded-xl text-white font-semibold btn-brand transition-all"
             style={{ backgroundColor: 'var(--color-brand, #3B82F6)' }}
           >

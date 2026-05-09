@@ -129,7 +129,7 @@ export default function NotificationBell() {
   if (!user) return null;
 
   return (
-    <>
+    <div className="relative">
       {/* Bell button */}
       <button
         ref={buttonRef}
@@ -249,6 +249,6 @@ export default function NotificationBell() {
           </div>
         </>
       )}
-    </>
+    </div>
   );
 }

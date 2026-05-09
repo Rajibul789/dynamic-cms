@@ -51,6 +51,35 @@ const COMMON_SKILLS = [
   'Inspection', 'Emergency Service', '24/7 Available', 'Free Estimate',
 ];
 
+// ─── Document types ───────────────────────────────────────────────────────────
+
+const DOC_TYPES = [
+  {
+    key:    'pan',
+    label:  'PAN Card',
+    hint:   'Clear photo or scan of your PAN card.',
+    accept: 'image/jpeg,image/png,image/webp,application/pdf',
+  },
+  {
+    key:    'aadhaar',
+    label:  'Aadhaar Card',
+    hint:   'Both sides of your Aadhaar card.',
+    accept: 'image/jpeg,image/png,image/webp,application/pdf',
+  },
+  {
+    key:    'workId',
+    label:  'Work / Trade ID',
+    hint:   'Any professional ID, licence, or trade certificate.',
+    accept: 'image/jpeg,image/png,image/webp,application/pdf',
+  },
+];
+
+const STATUS_BADGES = {
+  pending:  { label: 'Under Review', cls: 'bg-amber-100  text-amber-700'  },
+  verified: { label: 'Verified',     cls: 'bg-green-100  text-green-700'  },
+  rejected: { label: 'Rejected',     cls: 'bg-red-100    text-red-600'    },
+};
+
 // ─── Profile image uploader ───────────────────────────────────────────────────
 
 function ProfileImageUploader({ currentUrl, onUpload }) {
@@ -146,147 +175,176 @@ function ProfileImageUploader({ currentUrl, onUpload }) {
   );
 }
 
-// ─── Document uploader ────────────────────────────────────────────────────────
+// ─── Single document uploader ─────────────────────────────────────────────────
+//
+// FIX: Replaced the 3-document upload system with a single-document selector.
+// Worker selects ONE document type, then uploads only that document.
+// This reduces confusion and makes the verification flow cleaner.
 
-const DOC_TYPES = [
-  {
-    key:   'pan',
-    label: 'PAN Card',
-    hint:  'Clear photo or scan of your PAN card.',
-    accept: 'image/jpeg,image/png,image/webp,application/pdf',
-  },
-  {
-    key:   'aadhaar',
-    label: 'Aadhaar Card',
-    hint:  'Both sides of your Aadhaar card.',
-    accept: 'image/jpeg,image/png,image/webp,application/pdf',
-  },
-  {
-    key:   'workId',
-    label: 'Work / Trade ID',
-    hint:  'Any professional ID, licence, or trade certificate.',
-    accept: 'image/jpeg,image/png,image/webp,application/pdf',
-  },
-];
+function SingleDocumentUploader({ documents, selectedDocType, onSelectType, onDocumentUpload }) {
+  const [uploading, setUploading] = useState(false);
+  const [error,     setError]     = useState('');
+  const inputRef                  = useRef(null);
 
-const STATUS_BADGES = {
-  pending:  { label: 'Under Review', cls: 'bg-amber-100  text-amber-700'  },
-  verified: { label: 'Verified',     cls: 'bg-green-100  text-green-700'  },
-  rejected: { label: 'Rejected',     cls: 'bg-red-100    text-red-600'    },
-};
+  const selectedConfig = DOC_TYPES.find((d) => d.key === selectedDocType);
+  const existingDoc    = selectedDocType ? documents?.[selectedDocType] : null;
+  const badge          = existingDoc?.status ? STATUS_BADGES[existingDoc.status] : null;
 
-function DocumentUploader({ documents, onDocumentUpload }) {
-  const [uploading, setUploading] = useState({});
-  const [errors,    setErrors]    = useState({});
-  const inputRefs                 = useRef({});
+  async function handleFile(file) {
+    if (!file || !selectedDocType) return;
 
-  async function handleFile(docKey, file) {
-    if (!file) return;
-
-    const allowedTypes = [
-      'image/jpeg', 'image/png', 'image/webp', 'application/pdf',
-    ];
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
     if (!allowedTypes.includes(file.type)) {
-      setErrors((e) => ({ ...e, [docKey]: 'Please select an image or PDF.' }));
+      setError('Please select an image or PDF file.');
       return;
     }
     if (file.size > 10 * 1024 * 1024) {
-      setErrors((e) => ({ ...e, [docKey]: 'File must be smaller than 10 MB.' }));
+      setError('File must be smaller than 10 MB.');
       return;
     }
 
-    setErrors((e) => ({ ...e, [docKey]: '' }));
-    setUploading((u) => ({ ...u, [docKey]: true }));
+    setError('');
+    setUploading(true);
 
     try {
-      // Upload to a private documents folder — different from public profile images
-      const url = await uploadToCloudinary(
-        file,
-        `${CLOUDINARY_FOLDER}/worker-documents`,
-      );
-      onDocumentUpload(docKey, {
+      const url = await uploadToCloudinary(file, `${CLOUDINARY_FOLDER}/worker-documents`);
+      onDocumentUpload(selectedDocType, {
         url,
         status:     'pending',
         uploadedAt: new Date().toISOString(),
       });
     } catch (err) {
-      setErrors((e) => ({ ...e, [docKey]: err.message }));
+      setError(err.message);
     } finally {
-      setUploading((u) => ({ ...u, [docKey]: false }));
+      setUploading(false);
     }
   }
 
   return (
     <div className="space-y-4">
-      {DOC_TYPES.map(({ key, label, hint, accept }) => {
-        const doc        = documents?.[key];
-        const isUploaded = !!doc?.url;
-        const badge      = doc?.status ? STATUS_BADGES[doc.status] : null;
 
-        return (
-          <div key={key}
-               className={`rounded-2xl border-2 p-4 transition-colors
-                           ${isUploaded ? 'border-green-200 bg-green-50' : 'border-gray-200 bg-gray-50'}`}>
-            <div className="flex items-start justify-between gap-4 flex-wrap">
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <p className="font-semibold text-gray-800 text-sm">{label}</p>
-                  {badge && (
-                    <span className={`px-2 py-0.5 rounded-full text-xs font-semibold
-                                      ${badge.cls}`}>
-                      {badge.label}
-                    </span>
+      {/* Step 1 — Select document type */}
+      <div>
+        <p className="text-sm font-semibold text-gray-700 mb-3">
+          Choose Document Type <span className="text-red-500">*</span>
+        </p>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {DOC_TYPES.map(({ key, label, hint }) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => {
+                onSelectType(key);
+                setError('');
+              }}
+              className={`flex flex-col items-start gap-1 p-4 rounded-2xl border-2
+                          text-left transition-all
+                          ${selectedDocType === key
+                            ? 'border-blue-500 bg-blue-50'
+                            : 'border-gray-200 bg-gray-50 hover:border-gray-300'}`}
+            >
+              {/* Radio indicator */}
+              <div className="flex items-center gap-2 w-full">
+                <span
+                  className={`w-4 h-4 rounded-full border-2 flex items-center
+                               justify-center shrink-0 transition-colors
+                               ${selectedDocType === key
+                                 ? 'border-blue-500'
+                                 : 'border-gray-400'}`}
+                >
+                  {selectedDocType === key && (
+                    <span className="w-2 h-2 rounded-full bg-blue-500" />
                   )}
-                </div>
-                <p className="text-gray-400 text-xs mt-0.5">{hint}</p>
+                </span>
+                <span className={`font-semibold text-sm
+                                  ${selectedDocType === key
+                                    ? 'text-blue-700'
+                                    : 'text-gray-700'}`}>
+                  {label}
+                </span>
 
-                {isUploaded && (
-                  <a
-                    href={doc.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-blue-600 text-xs font-medium hover:underline mt-1 inline-block"
-                  >
-                    View uploaded file ↗
-                  </a>
+                {/* Show verified badge if this doc was already uploaded & verified */}
+                {documents?.[key]?.status && (
+                  <span className={`ml-auto px-2 py-0.5 rounded-full text-[10px]
+                                    font-bold shrink-0
+                                    ${STATUS_BADGES[documents[key].status]?.cls}`}>
+                    {STATUS_BADGES[documents[key].status]?.label}
+                  </span>
                 )}
               </div>
+              <p className="text-gray-400 text-xs pl-6 leading-snug">{hint}</p>
+            </button>
+          ))}
+        </div>
+      </div>
 
-              <div className="shrink-0">
-                <button
-                  type="button"
-                  disabled={uploading[key]}
-                  onClick={() => inputRefs.current[key]?.click()}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm
-                              font-semibold transition-colors disabled:opacity-50
-                              ${isUploaded
-                                ? 'bg-white border border-green-300 text-green-700 hover:bg-green-50'
-                                : 'bg-blue-50 border border-blue-200 text-blue-700 hover:bg-blue-100'}`}
-                >
-                  {uploading[key] ? (
-                    <><SpinnerIcon className="w-4 h-4" /> Uploading…</>
-                  ) : isUploaded ? (
-                    <><CheckIcon className="w-4 h-4" /> Replace</>
-                  ) : (
-                    <><UploadIcon className="w-4 h-4" /> Upload</>
-                  )}
-                </button>
-                <input
-                  ref={(el) => { inputRefs.current[key] = el; }}
-                  type="file"
-                  accept={accept}
-                  className="sr-only"
-                  onChange={(e) => handleFile(key, e.target.files?.[0])}
-                />
+      {/* Step 2 — Upload field (only shown after type is selected) */}
+      {selectedDocType && selectedConfig && (
+        <div className={`rounded-2xl border-2 p-4 transition-colors
+                         ${existingDoc?.url
+                           ? 'border-green-200 bg-green-50'
+                           : 'border-blue-200 bg-blue-50/40'}`}>
+          <div className="flex items-start justify-between gap-4 flex-wrap">
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <p className="font-semibold text-gray-800 text-sm">
+                  Upload {selectedConfig.label}
+                </p>
+                {badge && (
+                  <span className={`px-2 py-0.5 rounded-full text-xs font-semibold
+                                    ${badge.cls}`}>
+                    {badge.label}
+                  </span>
+                )}
               </div>
+              <p className="text-gray-400 text-xs mt-0.5">{selectedConfig.hint}</p>
+              {existingDoc?.url && (
+                <a
+                  href={existingDoc.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-blue-600 text-xs font-medium hover:underline
+                             mt-1 inline-block"
+                >
+                  View uploaded file ↗
+                </a>
+              )}
             </div>
 
-            {errors[key] && (
-              <p className="text-red-500 text-xs mt-2">{errors[key]}</p>
-            )}
+            <div className="shrink-0">
+              <button
+                type="button"
+                disabled={uploading}
+                onClick={() => inputRef.current?.click()}
+                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm
+                            font-semibold transition-colors disabled:opacity-50
+                            ${existingDoc?.url
+                              ? 'bg-white border border-green-300 text-green-700 hover:bg-green-50'
+                              : 'bg-blue-600 border border-blue-600 text-white hover:bg-blue-700'}`}
+              >
+                {uploading ? (
+                  <><SpinnerIcon className="w-4 h-4" /> Uploading…</>
+                ) : existingDoc?.url ? (
+                  <><CheckIcon className="w-4 h-4" /> Replace</>
+                ) : (
+                  <><UploadIcon className="w-4 h-4" /> Upload</>
+                )}
+              </button>
+              <input
+                ref={inputRef}
+                type="file"
+                accept={selectedConfig.accept}
+                className="sr-only"
+                onChange={(e) => handleFile(e.target.files?.[0])}
+              />
+            </div>
           </div>
-        );
-      })}
+
+          {error && (
+            <p className="text-red-500 text-xs mt-2">{error}</p>
+          )}
+        </div>
+      )}
 
       {/* Privacy notice */}
       <div className="flex items-start gap-3 px-4 py-3 bg-amber-50 border
@@ -348,10 +406,10 @@ function LocationSection({ currentLocation, onLocationSet }) {
       <div>
         <h2 className="font-bold text-gray-900 flex items-center gap-2">
           <LocationIcon className="w-5 h-5 text-gray-400" />
-          Your Location
+          Your Location <span className="text-red-500 text-base">*</span>
         </h2>
         <p className="text-gray-400 text-sm mt-0.5">
-          Used to show you to nearby customers. Your precise coordinates are never public.
+          Required — used to show you to nearby customers. Your precise coordinates are never public.
         </p>
       </div>
 
@@ -378,10 +436,10 @@ function LocationSection({ currentLocation, onLocationSet }) {
           </button>
         </div>
       ) : (
-        <div className="px-4 py-3 bg-amber-50 border border-amber-200 rounded-xl">
-          <p className="text-amber-700 text-sm font-medium">No location set</p>
-          <p className="text-amber-600 text-xs mt-0.5">
-            Customers cannot find you by distance until you add a location.
+        <div className="px-4 py-3 bg-red-50 border border-red-200 rounded-xl">
+          <p className="text-red-700 text-sm font-medium">Location required</p>
+          <p className="text-red-600 text-xs mt-0.5">
+            Customers cannot find you until you add a location.
           </p>
         </div>
       )}
@@ -452,6 +510,51 @@ function LocationSection({ currentLocation, onLocationSet }) {
   );
 }
 
+// ─── Profile completion progress ──────────────────────────────────────────────
+
+function ProfileCompletion({ fields }) {
+  const completed = fields.filter(Boolean).length;
+  const total     = fields.length;
+  const pct       = Math.round((completed / total) * 100);
+
+  const color =
+    pct === 100 ? 'bg-green-500' :
+    pct >= 60   ? 'bg-blue-500'  :
+    pct >= 30   ? 'bg-amber-500' :
+                  'bg-red-500';
+
+  return (
+    <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+      <div className="flex items-center justify-between mb-2">
+        <p className="font-bold text-gray-900 text-sm">Profile Completion</p>
+        <span className={`text-sm font-bold ${
+          pct === 100 ? 'text-green-600' :
+          pct >= 60   ? 'text-blue-600'  :
+          'text-amber-600'
+        }`}>
+          {pct}%
+        </span>
+      </div>
+      <div className="w-full bg-gray-100 rounded-full h-2.5 overflow-hidden">
+        <div
+          className={`h-2.5 rounded-full transition-all duration-500 ${color}`}
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+      {pct < 100 && (
+        <p className="text-gray-400 text-xs mt-2">
+          Complete all required fields to appear in customer searches.
+        </p>
+      )}
+      {pct === 100 && (
+        <p className="text-green-600 text-xs mt-2 font-medium">
+          ✓ Profile complete — you're visible to customers!
+        </p>
+      )}
+    </div>
+  );
+}
+
 // ─── Main page ────────────────────────────────────────────────────────────────
 
 export default function WorkerProfilePage() {
@@ -466,20 +569,16 @@ export default function WorkerProfilePage() {
   }              = useContentStore();
   const toast    = useToast((s) => s.show);
 
-  const [loading,         setLoading]         = useState(true);
-  const [saving,          setSaving]          = useState(false);
-  const [currentLocation, setCurrentLocation] = useState(null);
-  const [selectedSkills,  setSelectedSkills]  = useState([]);
-  const [profileImageUrl, setProfileImageUrl] = useState('');
-  const [documents,       setDocuments]       = useState({});
+  const [loading,           setLoading]           = useState(true);
+  const [saving,            setSaving]            = useState(false);
+  const [currentLocation,   setCurrentLocation]   = useState(null);
+  const [selectedSkills,    setSelectedSkills]    = useState([]);
+  const [profileImageUrl,   setProfileImageUrl]   = useState('');
+  const [documents,         setDocuments]         = useState({});
+  const [selectedDocType,   setSelectedDocType]   = useState(null);
+  const [locationError,     setLocationError]     = useState('');
 
-  /**
-   * FIX — Category bug:
-   * We store the loaded profile separately and re-apply the category
-   * once BOTH the profile AND the categories list are ready.
-   * Without this, the form has categoryId set but the <select> options
-   * haven't loaded yet, so nothing appears selected.
-   */
+  // See two-effect category pre-fill fix below
   const [loadedProfile, setLoadedProfile] = useState(null);
 
   const {
@@ -497,6 +596,7 @@ export default function WorkerProfilePage() {
       phone:           '',
       experienceYears: 0,
       experienceDesc:  '',
+      selectedDocType: undefined,
     },
   });
 
@@ -504,6 +604,19 @@ export default function WorkerProfilePage() {
   const categoryId     = watch('categoryId');
   const bio            = watch('bio');
   const experienceDesc = watch('experienceDesc');
+  const watchPhone     = watch('phone');
+  const watchPrice     = watch('pricePerHour');
+  const watchExp       = watch('experienceYears');
+
+  // ── Profile completion inputs ──────────────────────────────────────────────
+  const completionFields = [
+    !!watchPhone,                                       // Mobile number
+    !!categoryId,                                       // Category
+    !!(currentLocation?.address || currentLocation?.lat), // Location
+    !!(watchExp > 0),                                   // Experience
+    !!(watchPrice > 0),                                 // Starting amount
+    !!(Object.values(documents).some((d) => d?.url)),   // At least 1 document
+  ];
 
   // Subscribe to categories
   useEffect(() => {
@@ -522,6 +635,13 @@ export default function WorkerProfilePage() {
           setSelectedSkills(p.skills ?? []);
           setProfileImageUrl(p.profileImageUrl ?? '');
           setDocuments(p.documents ?? {});
+
+          // Restore selectedDocType from saved documents
+          const savedDocType = Object.keys(p.documents ?? {}).find(
+            (k) => p.documents[k]?.url,
+          );
+          if (savedDocType) setSelectedDocType(savedDocType);
+
           reset({
             name:            p.name            ?? user.name ?? '',
             bio:             p.bio             ?? '',
@@ -542,12 +662,7 @@ export default function WorkerProfilePage() {
       });
   }, [user?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /**
-   * FIX — Category pre-fill:
-   * Re-set the form value once BOTH the loaded profile AND the categories
-   * list are available. Without this the <select> has no matching <option>
-   * yet and renders blank.
-   */
+  // Category pre-fill: re-set once BOTH profile + categories are ready
   useEffect(() => {
     if (!loadedProfile || categoriesLoading || categories.length === 0) return;
     if (loadedProfile.categoryId) {
@@ -570,10 +685,23 @@ export default function WorkerProfilePage() {
   }
 
   function handleDocumentUpload(docKey, docData) {
-    setDocuments((prev) => ({ ...prev, [docKey]: docData }));
+    // Clear other doc types when a new one is uploaded (single-doc system)
+    setDocuments({ [docKey]: docData });
+  }
+
+  function handleSelectDocType(type) {
+    setSelectedDocType(type);
   }
 
   async function onSubmit(data) {
+    // Extra validation for fields not in react-hook-form
+    if (!currentLocation?.address && !currentLocation?.lat) {
+      setLocationError('Location is required. Please set your location.');
+      document.getElementById('location-section')?.scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
+    setLocationError('');
+
     setSaving(true);
     try {
       await updateWorkerProfile(user.uid, {
@@ -582,6 +710,7 @@ export default function WorkerProfilePage() {
         location:        currentLocation ?? null,
         profileImageUrl: profileImageUrl,
         documents:       documents,
+        selectedDocType: selectedDocType ?? null,
       });
       toast('Profile saved!', 'success');
       router.push('/worker-dashboard');
@@ -613,7 +742,7 @@ export default function WorkerProfilePage() {
     <div className="max-w-2xl mx-auto px-4 sm:px-6 py-8">
 
       {/* Header */}
-      <div className="mb-8">
+      <div className="mb-6">
         <Link href="/worker-dashboard"
               className="text-gray-400 hover:text-gray-600 text-sm font-medium mb-3
                          inline-flex items-center gap-1 transition-colors">
@@ -621,8 +750,13 @@ export default function WorkerProfilePage() {
         </Link>
         <h1 className="text-3xl font-bold text-gray-900 mt-2">Your Profile</h1>
         <p className="text-gray-500 mt-1">
-          A complete profile gets more bookings from nearby customers.
+          Complete all required fields to appear in customer searches.
         </p>
+      </div>
+
+      {/* Profile completion */}
+      <div className="mb-6">
+        <ProfileCompletion fields={completionFields} />
       </div>
 
       <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-6">
@@ -640,6 +774,7 @@ export default function WorkerProfilePage() {
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 space-y-4">
           <h2 className="font-bold text-gray-900">Basic Information</h2>
 
+          {/* Full Name */}
           <div>
             <label className={labelCls}>Full Name *</label>
             <input {...register('name')} placeholder="Your full name"
@@ -649,15 +784,45 @@ export default function WorkerProfilePage() {
             )}
           </div>
 
+          {/* Email — read-only from Firebase Auth */}
           <div>
-            <label className={labelCls}>Phone Number</label>
-            <input {...register('phone')} type="tel"
-                   placeholder="+91 9876 543210" className={inputCls} />
+            <label className={labelCls}>Email</label>
+            <input
+              type="email"
+              value={user?.email ?? ''}
+              readOnly
+              className={`${inputCls} bg-gray-50 text-gray-400 cursor-not-allowed`}
+            />
+            <p className="text-xs text-gray-400 mt-1">
+              Email is linked to your account and cannot be changed here.
+            </p>
           </div>
 
-          {/* Category — BUG FIX: pre-fills after both profile + categories load */}
+          {/* Mobile Number — required */}
           <div>
-            <label className={labelCls}>Service Category *</label>
+            <label className={labelCls}>
+              Mobile Number <span className="text-red-500">*</span>
+            </label>
+            <input
+              {...register('phone')}
+              type="tel"
+              placeholder="+91 98765 43210"
+              className={`${inputCls} ${errors.phone ? 'border-red-400 ring-1 ring-red-400' : ''}`}
+            />
+            {errors.phone ? (
+              <p className="mt-1 text-xs text-red-500">{errors.phone.message}</p>
+            ) : (
+              <p className="text-xs text-gray-400 mt-1">
+                Used by customers to contact you directly.
+              </p>
+            )}
+          </div>
+
+          {/* Service Category — required */}
+          <div>
+            <label className={labelCls}>
+              Service Category <span className="text-red-500">*</span>
+            </label>
             {categoriesLoading ? (
               <div className="flex items-center gap-2 px-4 py-3 rounded-xl border
                               border-gray-200 bg-gray-50">
@@ -668,7 +833,7 @@ export default function WorkerProfilePage() {
               <select
                 value={categoryId}
                 onChange={handleCategoryChange}
-                className={inputCls}
+                className={`${inputCls} ${errors.categoryId ? 'border-red-400 ring-1 ring-red-400' : ''}`}
               >
                 <option value="">Select your service category…</option>
                 {activeCategories.map((c) => (
@@ -681,6 +846,7 @@ export default function WorkerProfilePage() {
             )}
           </div>
 
+          {/* Bio */}
           <div>
             <label className={labelCls}>Bio</label>
             <textarea
@@ -694,21 +860,22 @@ export default function WorkerProfilePage() {
             </p>
           </div>
 
-          {/* Starting Price */}
+          {/* Starting Price — required */}
           <div>
-            <label className={labelCls}>Starting Price (₹) *</label>
+            <label className={labelCls}>
+              Starting Amount (₹) <span className="text-red-500">*</span>
+            </label>
             <div className="relative">
               <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400
                                font-semibold text-sm">₹</span>
               <input
                 {...register('pricePerHour', { valueAsNumber: true })}
-                type="number" min="0" step="50" placeholder="500"
-                className={`${inputCls} pl-8`}
+                type="number" min="1" step="50" placeholder="500"
+                className={`${inputCls} pl-8 ${errors.pricePerHour ? 'border-red-400 ring-1 ring-red-400' : ''}`}
               />
             </div>
             <p className="text-xs text-gray-400 mt-1">
-              Shown as "Starting from ₹{watch('pricePerHour') || 0}".
-              Final price may vary based on the work.
+              Shown as "Starting from ₹{watch('pricePerHour') || 0}". Final price may vary.
             </p>
             {errors.pricePerHour && (
               <p className="mt-1 text-xs text-red-500">{errors.pricePerHour.message}</p>
@@ -716,26 +883,30 @@ export default function WorkerProfilePage() {
           </div>
         </div>
 
-        {/* ── Experience (Part 6) ────────────────────────────────────── */}
+        {/* ── Experience — required ──────────────────────────────────── */}
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 space-y-4">
           <div>
-            <h2 className="font-bold text-gray-900">Experience</h2>
+            <h2 className="font-bold text-gray-900">
+              Experience <span className="text-red-500">*</span>
+            </h2>
             <p className="text-gray-400 text-sm mt-0.5">
-              Tell customers how long you've been doing this work.
+              Required — helps customers trust your profile.
             </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className={labelCls}>Years of Experience</label>
+              <label className={labelCls}>
+                Years of Experience <span className="text-red-500">*</span>
+              </label>
               <div className="relative">
                 <input
                   {...register('experienceYears', { valueAsNumber: true })}
                   type="number"
-                  min="0"
+                  min="1"
                   max="50"
-                  placeholder="0"
-                  className={inputCls}
+                  placeholder="1"
+                  className={`${inputCls} ${errors.experienceYears ? 'border-red-400 ring-1 ring-red-400' : ''}`}
                 />
                 <span className="absolute right-4 top-1/2 -translate-y-1/2
                                  text-gray-400 text-sm">yrs</span>
@@ -792,23 +963,34 @@ export default function WorkerProfilePage() {
           </div>
         </div>
 
-        {/* ── Location — BUG FIX: completion % counts address too ───── */}
-        <LocationSection
-          currentLocation={currentLocation}
-          onLocationSet={setCurrentLocation}
-        />
+        {/* ── Location — required ────────────────────────────────────── */}
+        <div id="location-section">
+          <LocationSection
+            currentLocation={currentLocation}
+            onLocationSet={(loc) => {
+              setCurrentLocation(loc);
+              if (loc) setLocationError('');
+            }}
+          />
+          {locationError && (
+            <p className="mt-2 text-xs text-red-500 px-1">{locationError}</p>
+          )}
+        </div>
 
-        {/* ── Document Verification (Part 6) ────────────────────────── */}
+        {/* ── Document Verification — single doc ────────────────────── */}
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 space-y-4">
           <div>
             <h2 className="font-bold text-gray-900">Document Verification</h2>
             <p className="text-gray-400 text-sm mt-0.5">
-              Verified documents earn you a badge and build customer trust.
+              Upload <strong>one</strong> document to verify your identity. Earn a
+              verified badge and build customer trust.
               Admin reviews documents within 24–48 hours.
             </p>
           </div>
-          <DocumentUploader
+          <SingleDocumentUploader
             documents={documents}
+            selectedDocType={selectedDocType}
+            onSelectType={handleSelectDocType}
             onDocumentUpload={handleDocumentUpload}
           />
         </div>

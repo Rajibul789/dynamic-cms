@@ -14,7 +14,7 @@ export default function PublicNotFound() {
           The page you're looking for doesn't exist, has been moved, or hasn't been published yet.
         </p>
         <Link
-          href="/home"
+          href="/"
           className="inline-block px-6 py-3 rounded-xl text-white font-semibold transition-all btn-brand"
           style={{ backgroundColor: 'var(--color-brand, #3B82F6)' }}
         >

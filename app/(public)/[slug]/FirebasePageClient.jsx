@@ -44,7 +44,7 @@ function NotFoundInline() {
           The page you're looking for doesn't exist or hasn't been published yet.
         </p>
         <a
-          href="/home"
+          href="/"
           className="inline-block px-6 py-3 rounded-xl text-white font-semibold btn-brand"
         >
           Back to Home

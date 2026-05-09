@@ -5,7 +5,7 @@ import Link                    from 'next/link';
 import { usePathname }         from 'next/navigation';
 import { usePublicAuthStore }  from '@/store/publicAuthStore';
 
-// ── SVG Icons (inline to avoid circular dependency with icons/index) ──────────
+// ── SVG Icons ─────────────────────────────────────────────────────────────────
 
 function HamburgerIcon() {
   return (
@@ -40,20 +40,18 @@ function LogoutIcon() {
 // ── Main nav ──────────────────────────────────────────────────────────────────
 
 export default function PublicNav() {
-  const { user, logout }  = usePublicAuthStore();
-  const pathname          = usePathname();
+  const { user, logout } = usePublicAuthStore();
+  const pathname         = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [scrolled,   setScrolled]   = useState(false);
 
-  // Scroll shadow
   useEffect(() => {
     const handler = () => setScrolled(window.scrollY > 8);
     window.addEventListener('scroll', handler, { passive: true });
-    handler(); // run once on mount
+    handler();
     return () => window.removeEventListener('scroll', handler);
   }, []);
 
-  // Close mobile menu on route change
   useEffect(() => { setMobileOpen(false); }, [pathname]);
 
   function isActive(href) {
@@ -72,25 +70,41 @@ export default function PublicNav() {
                   ${scrolled ? 'shadow-md' : 'border-b border-gray-100'}`}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
-        <div className="flex items-center justify-between h-16">
+        <div className="flex items-center justify-between h-16 gap-4">
 
-          {/* Logo */}
+          {/* ── Brand logo ───────────────────────────────────────────── */}
+          {/*
+            FIX:
+            1. Removed gap-2 from the Link — it was putting a gap BETWEEN
+               "HYS" and "." making them look separated.
+            2. Removed `hidden sm:inline` from "Services" — it was hiding
+               the word on all screens smaller than 640px (mobile).
+            3. Added shrink-0 so the brand never gets squeezed by nav items.
+            4. The dot now sits flush against "HYS" with no gap, then
+               "Services" follows with ml-1.5 — matching the footer style.
+          */}
           <Link
             href="/"
-            className="flex items-center gap-2 font-extrabold text-xl tracking-tight
-                       text-gray-900 hover:opacity-80 transition-opacity"
+            className="flex items-center font-extrabold text-xl tracking-tight
+                       text-gray-900 hover:opacity-80 transition-opacity shrink-0"
           >
+            {/* "HYS" and "." are flush — no gap between them */}
             <span>HYS</span>
             <span className="text-blue-600">.</span>
-            <span className="text-sm font-semibold text-gray-400 hidden sm:inline">
+            {/*
+              "Services" is ALWAYS visible (no hidden class).
+              ml-1.5 gives a small readable gap after the dot.
+              text-gray-500 matches the footer's secondary text colour.
+            */}
+            <span className="ml-1.5 text-base font-semibold text-gray-800">
               Services
             </span>
           </Link>
 
-          {/* Desktop nav links */}
+          {/* ── Desktop nav links ─────────────────────────────────────── */}
           <nav className="hidden sm:flex items-center gap-1">
             {[
-              { href: '/',         label: 'Home'     },
+              { href: '/',         label: 'Home'        },
               { href: '/services', label: 'Find Workers' },
             ].map(({ href, label }) => (
               <Link
@@ -106,7 +120,7 @@ export default function PublicNav() {
             ))}
           </nav>
 
-          {/* Desktop auth */}
+          {/* ── Desktop auth ──────────────────────────────────────────── */}
           <div className="hidden sm:flex items-center gap-2">
             {user ? (
               <>
@@ -150,23 +164,26 @@ export default function PublicNav() {
             )}
           </div>
 
-          {/* Mobile: hamburger */}
+          {/* ── Mobile hamburger ──────────────────────────────────────── */}
+          {/*
+            shrink-0 ensures the hamburger button never disappears when
+            the brand name and button are both on a narrow screen.
+          */}
           <button
             onClick={() => setMobileOpen((v) => !v)}
             className="sm:hidden p-2.5 rounded-xl text-gray-500 hover:bg-gray-100
-                       transition-colors"
+                       transition-colors shrink-0"
             aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
           >
             {mobileOpen ? <CloseMenuIcon /> : <HamburgerIcon />}
           </button>
+
         </div>
       </div>
 
-      {/* Mobile menu */}
+      {/* ── Mobile menu ───────────────────────────────────────────────── */}
       {mobileOpen && (
         <div className="sm:hidden border-t border-gray-100 bg-white px-4 py-3 space-y-1">
-
-          {/* Nav links */}
           {[
             { href: '/',         label: 'Home'        },
             { href: '/services', label: 'Find Workers' },
@@ -183,7 +200,6 @@ export default function PublicNav() {
             </Link>
           ))}
 
-          {/* Auth section */}
           <div className="pt-2 mt-2 border-t border-gray-100 space-y-1">
             {user ? (
               <>
