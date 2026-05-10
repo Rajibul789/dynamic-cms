@@ -243,7 +243,7 @@ export default function WorkerPublicProfilePage() {
     );
   }
 
-  const startingPrice = worker.pricePerHour ?? 0;
+  const startingPrice = worker.startingPrice ?? worker.pricePerHour ?? 0;
   const canInteract   = user?.role === 'customer';
 
   // Count verified documents

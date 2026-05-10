@@ -601,7 +601,7 @@ export default function WorkerProfilePage() {
       bio:             '',
       categoryId:      '',
       categoryName:    '',
-      pricePerHour:    0,
+      startingPrice:   0,
       isAvailable:     false,
       phone:           '',
       experienceYears: 0,
@@ -616,7 +616,7 @@ export default function WorkerProfilePage() {
   const bio            = watch('bio');
   const experienceDesc = watch('experienceDesc');
   const watchPhone     = watch('phone');
-  const watchPrice     = watch('pricePerHour');
+  const watchPrice     = watch('startingPrice');
   const watchExp       = watch('experienceYears');
 
   // ── Profile completion inputs ──────────────────────────────────────────────
@@ -625,7 +625,7 @@ export default function WorkerProfilePage() {
     !!categoryId,                                       // Category
     !!(currentLocation?.address || currentLocation?.lat), // Location
     !!(watchExp > 0),                                   // Experience
-    !!(watchPrice > 0),                                 // Starting amount
+    !!(watchPrice > 0),                                 // Starting price
     !!gender,                                           // Gender
     !!(Object.values(documents).some((d) => d?.url)),   // At least 1 document
   ];
@@ -660,7 +660,7 @@ export default function WorkerProfilePage() {
             bio:             p.bio             ?? '',
             categoryId:      p.categoryId      ?? '',
             categoryName:    p.categoryName    ?? '',
-            pricePerHour:    p.pricePerHour    ?? 0,
+            startingPrice:   p.startingPrice   ?? p.pricePerHour ?? 0,
             isAvailable:     p.isAvailable     ?? false,
             phone:           p.phone           ?? '',
             experienceYears: p.experienceYears ?? 0,
@@ -908,22 +908,22 @@ export default function WorkerProfilePage() {
           {/* Starting Price — required */}
           <div>
             <label className={labelCls}>
-              Starting Amount (₹) <span className="text-red-500">*</span>
+              Starting Price (₹) <span className="text-red-500">*</span>
             </label>
             <div className="relative">
               <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400
                                font-semibold text-sm">₹</span>
               <input
-                {...register('pricePerHour', { valueAsNumber: true })}
+                {...register('startingPrice', { valueAsNumber: true })}
                 type="number" min="1" step="50" placeholder="500"
-                className={`${inputCls} pl-8 ${errors.pricePerHour ? 'border-red-400 ring-1 ring-red-400' : ''}`}
+                className={`${inputCls} pl-8 ${errors.startingPrice ? 'border-red-400 ring-1 ring-red-400' : ''}`}
               />
             </div>
             <p className="text-xs text-gray-400 mt-1">
-              Shown as "Starting from ₹{watch('pricePerHour') || 0}". Final price may vary.
+              Shown as "Starting from ₹{watch('startingPrice') || 0}". Price may vary based on work.
             </p>
-            {errors.pricePerHour && (
-              <p className="mt-1 text-xs text-red-500">{errors.pricePerHour.message}</p>
+            {errors.startingPrice && (
+              <p className="mt-1 text-xs text-red-500">{errors.startingPrice.message}</p>
             )}
           </div>
         </div>

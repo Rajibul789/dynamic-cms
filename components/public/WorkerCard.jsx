@@ -3,10 +3,7 @@
 import React                              from 'react';
 import Link                              from 'next/link';
 import { formatPrice }                   from '@/lib/pricing';
-import {
-  calculateDistancePricing,
-  formatDistance,
-}                                        from '@/lib/location';
+import { formatDistance } from '@/lib/location';
 import { VerifiedIcon }                  from '@/components/icons';
 
 function StarRating({ rating = 0 }) {
@@ -91,9 +88,9 @@ function CompactWorkerCard({ worker, onBook, onChat }) {
             {formatDistance(worker.distance)}
           </p>
         )}
-        {(worker.pricePerHour ?? 0) > 0 && (
+        {(worker.startingPrice ?? worker.pricePerHour ?? 0) > 0 && (
           <p className="text-xs text-gray-500 mt-0.5">
-            from {formatPrice(worker.pricePerHour)}
+            from {formatPrice(worker.startingPrice ?? worker.pricePerHour)}
           </p>
         )}
       </div>
@@ -106,10 +103,7 @@ function CompactWorkerCard({ worker, onBook, onChat }) {
 function FullWorkerCard({ worker, onBook, onChat }) {
   const hasDistance = isFinite(worker.distance) && worker.distance !== Infinity;
 
-  const { finalPrice, surchargePercent } =
-    hasDistance && (worker.pricePerHour ?? 0) > 0
-      ? calculateDistancePricing(worker.distance, worker.pricePerHour)
-      : { finalPrice: worker.pricePerHour ?? 0, surchargePercent: 0 };
+  const startingPrice = worker.startingPrice ?? worker.pricePerHour ?? 0;
 
   return (
     <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden
@@ -210,17 +204,12 @@ function FullWorkerCard({ worker, onBook, onChat }) {
       <div className="px-5 py-4 border-t border-gray-100">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div>
-            {(worker.pricePerHour ?? 0) > 0 ? (
+            {startingPrice > 0 ? (
               <>
                 <p className="font-bold text-gray-900">
                   Starting from{' '}
-                  <span className="text-blue-600">{formatPrice(finalPrice)}</span>
+                  <span className="text-blue-600">{formatPrice(startingPrice)}</span>
                 </p>
-                {surchargePercent > 0 && (
-                  <p className="text-xs text-amber-600">
-                    +{surchargePercent}% travel surcharge
-                  </p>
-                )}
                 <p className="text-xs text-gray-400">Price may vary based on work</p>
               </>
             ) : (

@@ -19,7 +19,7 @@ function normalizeWorker(docSnap) {
     ordersCompleted: d.ordersCompleted  ?? 0,
     isAvailable:     d.isAvailable     ?? false,
     isVerified:      d.isVerified      ?? false,
-    pricePerHour:    d.pricePerHour    ?? 0,
+    startingPrice:   d.startingPrice   ?? d.pricePerHour ?? 0, // backward-compat read
     profileImageUrl: d.profileImageUrl ?? '',
     phone:           d.phone           ?? '',
     // Part 6: experience

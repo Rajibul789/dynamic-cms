@@ -370,7 +370,7 @@ export default function ServicesPage() {
     }
 
     if (filters.maxPrice > 0) {
-      list = list.filter((w) => !w.pricePerHour || w.pricePerHour <= filters.maxPrice);
+      list = list.filter((w) => { const p = w.startingPrice ?? w.pricePerHour ?? 0; return !p || p <= filters.maxPrice; });
     }
 
     if (filters.verifiedOnly) {
@@ -382,10 +382,10 @@ export default function ServicesPage() {
         list.sort((a, b) => (a.distance ?? Infinity) - (b.distance ?? Infinity));
         break;
       case 'price_asc':
-        list.sort((a, b) => (a.pricePerHour ?? 0) - (b.pricePerHour ?? 0));
+        list.sort((a, b) => (a.startingPrice ?? a.pricePerHour ?? 0) - (b.startingPrice ?? b.pricePerHour ?? 0));
         break;
       case 'price_desc':
-        list.sort((a, b) => (b.pricePerHour ?? 0) - (a.pricePerHour ?? 0));
+        list.sort((a, b) => (b.startingPrice ?? b.pricePerHour ?? 0) - (a.startingPrice ?? a.pricePerHour ?? 0));
         break;
       default:
         list.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));

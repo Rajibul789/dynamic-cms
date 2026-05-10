@@ -113,7 +113,7 @@ export default function NearbyWorkers({
         list.sort((a, b) => (a.distance ?? Infinity) - (b.distance ?? Infinity));
         break;
       case 'price':
-        list.sort((a, b) => (a.pricePerHour ?? 0) - (b.pricePerHour ?? 0));
+        list.sort((a, b) => (a.startingPrice ?? a.pricePerHour ?? 0) - (b.startingPrice ?? b.pricePerHour ?? 0));
         break;
       default:
         list.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));

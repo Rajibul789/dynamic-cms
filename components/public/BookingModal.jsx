@@ -10,7 +10,7 @@ import { useToast }              from '@/components/shared/Toast';
 import { bookingSchema }         from '@/lib/validators/schemas';
 import {
   PAYMENT_CONFIG,
-  calculateBookingPrice,
+  calculateFinalPrice,
   formatPrice,
   createPaymentOrder,
   openRazorpayCheckout,
@@ -57,14 +57,6 @@ export default function BookingModal({ worker, onClose, confirmedPrice = null })
   const [step,       setStep]       = useState('form');
   const [submitting, setSubmitting] = useState(false);
   const [bookingId,  setBookingId]  = useState(null);
-  const [hours,      setHours]      = useState(2);
-
-  /**
-   * BUG FIX: All occurrences of pricing?.totalAmount replaced with pricing?.finalPrice.
-   * calculateBookingPrice() returns { basePrice, platformFee, platformPercent,
-   * gstAmount, gstPercent, finalPrice, workerReceives, amountInPaise, currency }.
-   * There is NO field called "totalAmount" — it was always undefined, making total = 0.
-   */
   const [pricing, setPricing] = useState(null);
 
   const { register, handleSubmit, watch, formState: { errors } } = useForm({
@@ -83,37 +75,20 @@ export default function BookingModal({ worker, onClose, confirmedPrice = null })
   const address     = watch('address');
 
   useEffect(() => {
-    // If a confirmed price was passed from chat, use it directly
+    // confirmedPrice comes from chat — use it as the base price
     if (confirmedPrice != null && confirmedPrice > 0) {
+      const breakdown = calculateFinalPrice(confirmedPrice);
       setPricing({
-        basePrice:       confirmedPrice,
-        platformFee:     0,
-        platformPercent: 0,
-        gstAmount:       0,
-        gstPercent:      0,
-        // ← finalPrice is the agreed price from chat
-        finalPrice:      confirmedPrice,
-        workerReceives:  confirmedPrice,
-        amountInPaise:   Math.round(confirmedPrice * 100),
-        currency:        'INR',
-        fromChat:        true,
+        ...breakdown,
+        amountInPaise: Math.round(breakdown.finalPrice * 100),
+        currency:      'INR',
+        fromChat:      true,
       });
       return;
     }
-
-    if (!worker?.pricePerHour || worker.pricePerHour <= 0) {
-      setPricing(null);
-      return;
-    }
-
-    const surcharge =
-      isFinite(worker.distance) && worker.distance > 5
-        ? worker.distance > 30 ? 20 : worker.distance > 15 ? 10 : 5
-        : 0;
-
-    const result = calculateBookingPrice(worker.pricePerHour, hours, surcharge);
-    setPricing(result);
-  }, [hours, worker, confirmedPrice]);
+    // No confirmed price yet — no pricing to show (will be agreed in chat)
+    setPricing(null);
+  }, [confirmedPrice]);
 
   async function onFormSubmit() {
     if (!user) {
@@ -269,9 +244,9 @@ export default function BookingModal({ worker, onClose, confirmedPrice = null })
               ) : (
                 <div>
                   <p className="font-bold text-gray-900">
-                    {formatPrice(worker.pricePerHour ?? 0)}
+                    {formatPrice(worker.startingPrice ?? worker.pricePerHour ?? 0)}
                   </p>
-                  <p className="text-xs text-gray-400">starting</p>
+                  <p className="text-xs text-gray-400">starting price</p>
                 </div>
               )}
             </div>
@@ -309,39 +284,6 @@ export default function BookingModal({ worker, onClose, confirmedPrice = null })
                 )}
               </div>
 
-              {/* Hours — only shown when NOT using a chat-confirmed price */}
-              {!confirmedPrice && (
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-1.5">
-                    Estimated Hours
-                  </label>
-                  <div className="flex items-center gap-4">
-                    <button
-                      type="button"
-                      onClick={() => setHours((h) => Math.max(1, h - 1))}
-                      className="w-10 h-10 rounded-xl border-2 border-gray-200 font-bold
-                                 text-gray-600 hover:border-gray-400 transition-colors"
-                    >
-                      −
-                    </button>
-                    <span className="text-2xl font-bold text-gray-900 w-8 text-center">
-                      {hours}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setHours((h) => Math.min(12, h + 1))}
-                      className="w-10 h-10 rounded-xl border-2 border-gray-200 font-bold
-                                 text-gray-600 hover:border-gray-400 transition-colors"
-                    >
-                      +
-                    </button>
-                    <span className="text-gray-400 text-sm">
-                      hour{hours !== 1 ? 's' : ''}
-                    </span>
-                  </div>
-                </div>
-              )}
-
               {/* Date */}
               <div>
                 <label className="block text-sm font-semibold text-gray-700 mb-1.5">
@@ -378,61 +320,35 @@ export default function BookingModal({ worker, onClose, confirmedPrice = null })
               </div>
 
               {/* Price summary */}
-              {pricing ? (
-                <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 space-y-1.5">
-                  {pricing.fromChat ? (
-                    <>
-                      <p className="font-semibold text-blue-900 text-sm">
-                        Chat-Agreed Price
-                      </p>
-                      <div className="flex justify-between text-blue-700 text-sm">
-                        <span>Agreed total</span>
-                        {/* ← finalPrice, not totalAmount */}
-                        <span className="font-bold">
-                          {formatPrice(pricing.finalPrice)}
-                        </span>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <p className="font-semibold text-blue-900 text-sm">
-                        Estimated Cost
-                      </p>
-                      {[
-                        {
-                          label: `${formatPrice(worker.pricePerHour)} × ${hours}hr`,
-                          value: formatPrice(pricing.basePrice),
-                        },
-                        pricing.platformFee > 0 && {
-                          label: `Platform fee (${pricing.platformPercent}%)`,
-                          value: `+${formatPrice(pricing.platformFee)}`,
-                        },
-                        pricing.gstAmount > 0 && {
-                          label: `GST (${pricing.gstPercent}%)`,
-                          value: `+${formatPrice(pricing.gstAmount)}`,
-                        },
-                      ]
-                        .filter(Boolean)
-                        .map(({ label, value }) => (
-                          <div key={label}
-                               className="flex justify-between text-sm text-blue-700">
-                            <span>{label}</span>
-                            <span>{value}</span>
-                          </div>
-                        ))}
-                      <div className="flex justify-between font-bold text-blue-900
-                                      pt-1 border-t border-blue-200 text-sm">
-                        <span>Total</span>
-                        {/* ← finalPrice, not totalAmount */}
-                        <span>{formatPrice(pricing.finalPrice)}</span>
-                      </div>
-                    </>
-                  )}
+              {pricing?.fromChat ? (
+                <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 space-y-2">
+                  <p className="font-semibold text-blue-900 text-sm">Price Breakdown</p>
+                  {[
+                    { label: 'Agreed price',                       value: formatPrice(pricing.basePrice)    },
+                    { label: `Platform fee (${pricing.platformPercent}%)`, value: `+${formatPrice(pricing.platformFee)}` },
+                    { label: `GST on platform fee (${pricing.gstPercent}%)`, value: `+${formatPrice(pricing.gstAmount)}` },
+                  ].map(({ label, value }) => (
+                    <div key={label} className="flex justify-between text-sm text-blue-700">
+                      <span>{label}</span>
+                      <span>{value}</span>
+                    </div>
+                  ))}
+                  <div className="flex justify-between font-bold text-blue-900
+                                  pt-2 border-t border-blue-200 text-sm">
+                    <span>Total you pay</span>
+                    <span>{formatPrice(pricing.finalPrice)}</span>
+                  </div>
+                  <p className="text-xs text-blue-600 mt-1">
+                    Worker receives {formatPrice(pricing.workerReceives)} directly.
+                  </p>
                 </div>
               ) : (
                 <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
-                  <p className="text-amber-700 text-sm">
-                    Price will be confirmed with the worker.
+                  <p className="text-amber-700 text-sm font-medium">
+                    Price not yet confirmed
+                  </p>
+                  <p className="text-amber-600 text-xs mt-0.5">
+                    Chat with the worker first to agree on a final price.
                   </p>
                 </div>
               )}
@@ -454,9 +370,7 @@ export default function BookingModal({ worker, onClose, confirmedPrice = null })
                       : '—',
                   },
                   { label: 'Address',     value: address     },
-                  ...(confirmedPrice
-                    ? []
-                    : [{ label: 'Duration', value: `${hours} hr${hours !== 1 ? 's' : ''}` }]),
+
                   { label: 'Description', value: description },
                 ].map(({ label, value }) => (
                   <div key={label} className="flex gap-4">

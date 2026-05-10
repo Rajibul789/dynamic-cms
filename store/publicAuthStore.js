@@ -412,7 +412,7 @@ export const usePublicAuthStore = create((set, get) => ({
           ordersCompleted: 0,
           isAvailable:     false,
           isVerified:      false,
-          pricePerHour:    0,
+          startingPrice:   0,
           profileImageUrl: '',
           phone:           '',
           createdAt:       now,

@@ -43,7 +43,7 @@ function ProfileBanner({ profile }) {
     { label: 'Mobile number',   done: !!(profile?.phone?.trim())                              },
     { label: 'Gender',          done: !!(profile?.gender)                                     },
     { label: 'Category',        done: !!(profile?.categoryId)                                 },
-    { label: 'Starting price',  done: (profile?.pricePerHour ?? 0) > 0                        },
+    { label: 'Starting price',  done: (profile?.startingPrice ?? profile?.pricePerHour ?? 0) > 0 },
     { label: 'Location set',    done: !!(profile?.location?.lat || profile?.location?.address) },
     { label: 'Experience',      done: (profile?.experienceYears ?? 0) > 0                     },
     { label: 'Profile image',   done: !!profile?.profileImageUrl                              },

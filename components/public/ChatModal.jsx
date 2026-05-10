@@ -245,12 +245,12 @@ export default function ChatModal({ peer, onClose }) {
   const chatStatus    = activeChat?.status    ?? 'active';
   const confirmedPrice = activeChat?.confirmedPrice;
 
-  // Worker object for BookingModal (with confirmed price as pricePerHour)
+  // Worker object for BookingModal (with confirmed price)
   const workerForBooking = peer
     ? {
         ...peer,
         id:           peer.uid ?? peer.id,
-        pricePerHour: confirmedPrice ?? peer.pricePerHour ?? 0,
+        startingPrice: confirmedPrice ?? peer.startingPrice ?? peer.pricePerHour ?? 0,
       }
     : null;
 
