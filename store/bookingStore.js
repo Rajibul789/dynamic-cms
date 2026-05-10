@@ -1,5 +1,6 @@
 import { create }             from 'zustand';
 import { createNotification } from '@/lib/notifications';
+import { useChatStore }        from '@/store/chatStore';
 
 const ts = (v) => v?.toDate?.()?.toISOString?.() ?? v ?? null;
 
@@ -241,6 +242,22 @@ export const useBookingStore = create((set, get) => ({
       docRef.id,
     );
 
+    // Bootstrap chat so it appears in both parties' My Chats immediately
+    await useChatStore.getState().initBookingChat({
+      customerId:            data.customerId,
+      customerName:          data.customerName,
+      workerId:              data.workerId,
+      workerName:            data.workerName,
+      workerCategoryName:    data.categoryName    ?? '',
+      workerProfileImageUrl: data.workerProfileImageUrl ?? '',
+      bookingId:             docRef.id,
+      description:           data.description,
+      scheduledAt:           data.scheduledAt instanceof Date
+        ? data.scheduledAt.toISOString()
+        : data.scheduledAt,
+      address:               data.address,
+    });
+
     return docRef.id;
   },
 
@@ -261,6 +278,13 @@ export const useBookingStore = create((set, get) => ({
       { workerName: booking.workerName },
       bookingId,
     );
+
+    // Send system message to chat so customer knows booking was accepted
+    await useChatStore.getState().notifyBookingAccepted({
+      customerId: booking.customerId,
+      workerId:   booking.workerId,
+      workerName: booking.workerName,
+    });
   },
 
   // ── Reject (worker) ───────────────────────────────────────────────────────

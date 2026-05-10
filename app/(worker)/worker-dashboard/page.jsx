@@ -6,6 +6,7 @@ import { usePublicAuthStore }           from '@/store/publicAuthStore';
 import { useUserStore }                 from '@/store/userStore';
 import { useBookingStore }              from '@/store/bookingStore';
 import NotificationBell                 from '@/components/public/NotificationBell';
+import ChatModal                         from '@/components/public/ChatModal';
 import LoadingSpinner                   from '@/components/shared/LoadingSpinner';
 import { useToast }                     from '@/components/shared/Toast';
 import { formatPrice }                  from '@/lib/pricing';
@@ -126,6 +127,7 @@ export default function WorkerDashboardPage() {
   const [loading,      setLoading]      = useState(true);
   const [toggling,     setToggling]     = useState(false);
   const [actionId,     setActionId]     = useState(null);
+  const [chatCustomer, setChatCustomer] = useState(null);
   const [statusFilter, setStatusFilter] = useState('pending');
 
   useEffect(() => {
@@ -152,11 +154,20 @@ export default function WorkerDashboardPage() {
     }
   }
 
-  async function doAction(fn, bookingId, booking) {
+  async function doAction(fn, bookingId, booking, isAccept = false) {
     setActionId(bookingId);
     try {
       await fn(bookingId, booking);
-      toast('Updated successfully.', 'success');
+      toast(isAccept ? 'Booking accepted! Opening chat…' : 'Updated successfully.', 'success');
+      if (isAccept) {
+        setChatCustomer({
+          uid:             booking.customerId,
+          id:              booking.customerId,
+          name:            booking.customerName,
+          categoryName:    booking.categoryName ?? '',
+          profileImageUrl: '',
+        });
+      }
     } catch (err) {
       toast(err.message ?? 'Action failed.', 'error');
     } finally {
@@ -520,7 +531,7 @@ export default function WorkerDashboardPage() {
                   {booking.status === 'pending' && (
                     <div className="flex gap-2">
                       <button
-                        onClick={() => doAction(acceptBooking, booking.id, booking)}
+                        onClick={() => doAction(acceptBooking, booking.id, booking, true)}
                         disabled={isActing}
                         className="flex-1 py-2.5 bg-green-600 hover:bg-green-700 text-white
                                    text-sm font-semibold rounded-xl transition-colors
@@ -670,6 +681,14 @@ export default function WorkerDashboardPage() {
           </div>
         )}
       </div>
+    {/* Auto-opens after worker accepts a booking */}
+      {chatCustomer && (
+        <ChatModal
+          peer={chatCustomer}
+          onClose={() => setChatCustomer(null)}
+        />
+      )}
+
     </div>
   );
 }

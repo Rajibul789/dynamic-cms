@@ -22,7 +22,7 @@ function normalizeMsg(docSnap) {
     senderRole:    d.senderRole    ?? 'customer',
     text:          d.text          ?? '',
     type:          d.type          ?? 'text',
-    // type options: 'text' | 'price_proposal' | 'price_accepted' | 'system' | 'booking_created'
+    // type options: 'text' | 'price_proposal' | 'price_accepted' | 'price_confirmed_worker' | 'system' | 'booking_created'
     proposedPrice: d.proposedPrice ?? null,
     isRead:        d.isRead        ?? false,
     createdAt:     ts(d.createdAt),
@@ -42,6 +42,9 @@ function normalizeChat(docSnap) {
     status:                d.status                ?? 'active',
     // status: 'active' | 'price_proposed' | 'price_confirmed' | 'booked' | 'closed'
     confirmedPrice:        d.confirmedPrice        ?? null,
+    workerConfirmed:       d.workerConfirmed       ?? false,
+    customerConfirmed:     d.customerConfirmed     ?? false,
+    readyForPayment:       d.readyForPayment       ?? false,
     lastMessage:           d.lastMessage           ?? '',
     lastMessageAt:         ts(d.lastMessageAt),
     lastReadAt:            d.lastReadAt            ?? {},
@@ -241,7 +244,7 @@ export const useChatStore = create((set, get) => ({
     } = await import('firebase/firestore');
 
     const now  = Timestamp.now();
-    const text = `I accept ₹${price.toLocaleString('en-IN')}. Ready to book!`;
+    const text = `I agree to ₹${price.toLocaleString('en-IN')}. Waiting for your final confirmation.`;
 
     await addDoc(collection(db, 'chats', chatId, 'messages'), {
       senderId:      self.uid,
@@ -254,12 +257,56 @@ export const useChatStore = create((set, get) => ({
       createdAt:     now,
     });
 
+    // Customer has confirmed their side — waiting for worker to also confirm
     await updateDoc(doc(db, 'chats', chatId), {
-      status:            'price_confirmed',
+      status:            'price_proposed',   // still proposed until worker confirms too
       confirmedPrice:    price,
+      customerConfirmed: true,
       lastMessage:       text,
       lastMessageAt:     now,
       updatedAt:         now,
+      [`lastReadAt.${self.uid}`]: now,
+    });
+  },
+
+  // ── Worker: confirm final price (after customer has accepted) ─────────────
+  // Only when BOTH worker + customer have confirmed does readyForPayment = true
+
+  async confirmFinalPrice({ chatId, self }) {
+    const { db } = await import('@/lib/firebase/config');
+    const {
+      doc, getDoc, updateDoc, addDoc, collection, Timestamp,
+    } = await import('firebase/firestore');
+
+    const chatSnap = await getDoc(doc(db, 'chats', chatId));
+    if (!chatSnap.exists()) return;
+
+    const chatData = chatSnap.data();
+    const price    = chatData.confirmedPrice;
+    if (!price) return;
+
+    const now  = Timestamp.now();
+    const text = `I confirm ₹${price.toLocaleString('en-IN')} as the final price. Customer can now proceed to payment.`;
+
+    await addDoc(collection(db, 'chats', chatId, 'messages'), {
+      senderId:      self.uid,
+      senderName:    self.name,
+      senderRole:    self.role,
+      text,
+      type:          'price_confirmed_worker',
+      proposedPrice: price,
+      isRead:        false,
+      createdAt:     now,
+    });
+
+    // Both sides now confirmed — mark ready for payment
+    await updateDoc(doc(db, 'chats', chatId), {
+      status:          'price_confirmed',
+      workerConfirmed: true,
+      readyForPayment: true,
+      lastMessage:     text,
+      lastMessageAt:   now,
+      updatedAt:       now,
       [`lastReadAt.${self.uid}`]: now,
     });
   },
@@ -305,6 +352,132 @@ export const useChatStore = create((set, get) => ({
       });
     } catch (err) {
       console.warn('[chatStore] markChatBooked:', err.message);
+    }
+  },
+
+  // ── Bootstrap chat from a booking ───────────────────────────────────────
+  //
+  // Called by bookingStore.createBooking() immediately after the booking doc
+  // is written. Creates the chat doc + a system message so BOTH parties see
+  // the chat in their My Chats section before anyone sends a manual message.
+
+  async initBookingChat({
+    customerId,
+    customerName,
+    workerId,
+    workerName,
+    workerCategoryName,
+    workerProfileImageUrl,
+    bookingId,
+    description,
+    scheduledAt,
+    address,
+  }) {
+    try {
+      const { db } = await import('@/lib/firebase/config');
+      const {
+        doc, getDoc, setDoc, addDoc, collection, Timestamp,
+      } = await import('firebase/firestore');
+
+      const chatId  = getChatId(customerId, workerId);
+      const now     = Timestamp.now();
+      const chatRef = doc(db, 'chats', chatId);
+      const snap    = await getDoc(chatRef);
+
+      const dateStr = scheduledAt
+        ? new Date(scheduledAt).toLocaleString('en-IN', {
+            dateStyle: 'medium', timeStyle: 'short',
+          })
+        : '—';
+
+      const systemText =
+        `📋 New booking request\n` +
+        `Job: ${description ?? '—'}\n` +
+        `Date: ${dateStr}\n` +
+        (address ? `Address: ${address}` : '');
+
+      if (!snap.exists()) {
+        await setDoc(chatRef, {
+          customerId,
+          workerId,
+          customerName,
+          workerName,
+          workerCategoryName:    workerCategoryName    ?? '',
+          workerProfileImageUrl: workerProfileImageUrl ?? '',
+          status:                'active',
+          confirmedPrice:        null,
+          customerConfirmed:     false,
+          workerConfirmed:       false,
+          readyForPayment:       false,
+          bookingId:             bookingId ?? null,
+          lastMessage:           systemText,
+          lastMessageAt:         now,
+          lastReadAt:            { [customerId]: now },
+          createdAt:             now,
+          updatedAt:             now,
+        });
+      } else {
+        // Chat already exists (e.g. from an earlier conversation) — just update
+        const { updateDoc } = await import('firebase/firestore');
+        await updateDoc(chatRef, {
+          bookingId:    bookingId ?? null,
+          lastMessage:  systemText,
+          lastMessageAt: now,
+          updatedAt:    now,
+        });
+      }
+
+      // Write the system message so it shows as the first message in the chat
+      await addDoc(collection(db, 'chats', chatId, 'messages'), {
+        senderId:      'system',
+        senderName:    'System',
+        senderRole:    'system',
+        text:          systemText,
+        type:          'booking_created',
+        proposedPrice: null,
+        isRead:        false,
+        createdAt:     now,
+      });
+
+      return chatId;
+    } catch (err) {
+      // Non-blocking — never crash booking creation because of chat init
+      console.warn('[chatStore] initBookingChat:', err.message);
+      return null;
+    }
+  },
+
+  // ── Worker accepted — send system message to chat ─────────────────────
+
+  async notifyBookingAccepted({ customerId, workerId, workerName }) {
+    try {
+      const { db } = await import('@/lib/firebase/config');
+      const {
+        doc, addDoc, updateDoc, collection, Timestamp,
+      } = await import('firebase/firestore');
+
+      const chatId  = getChatId(customerId, workerId);
+      const now     = Timestamp.now();
+      const text    = `✅ ${workerName} has accepted your booking request. You can now discuss the details and finalise the price here.`;
+
+      await addDoc(collection(db, 'chats', chatId, 'messages'), {
+        senderId:      'system',
+        senderName:    'System',
+        senderRole:    'system',
+        text,
+        type:          'system',
+        proposedPrice: null,
+        isRead:        false,
+        createdAt:     now,
+      });
+
+      await updateDoc(doc(db, 'chats', chatId), {
+        lastMessage:   text,
+        lastMessageAt: now,
+        updatedAt:     now,
+      });
+    } catch (err) {
+      console.warn('[chatStore] notifyBookingAccepted:', err.message);
     }
   },
 
