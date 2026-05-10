@@ -158,6 +158,7 @@ function buildUserObject(uid, email, firestoreData, role) {
     isVerified:      d.isVerified           ?? false,
     isAvailable:     d.isAvailable          ?? false,
     ordersCompleted: d.ordersCompleted       ?? 0,
+    gender:          d.gender               ?? '',
     // PART 4: location field — lat, lng, address, updatedAt
     location:        d.location             ?? null,
     createdAt:       ts(d.createdAt),

@@ -27,6 +27,8 @@ function normalizeWorker(docSnap) {
     experienceDesc:  d.experienceDesc  ?? '',
     // Part 6: document verification
     documents:       d.documents       ?? {},
+    selectedDocType: d.selectedDocType ?? null,
+    gender:          d.gender          ?? '',
     createdAt:       ts(d.createdAt),
     updatedAt:       ts(d.updatedAt),
   };
@@ -44,6 +46,7 @@ function normalizeUser(docSnap) {
     avatarUrl: d.avatarUrl ?? '',
     location:  d.location  ?? null,
     isActive:  d.isActive  ?? true,
+    gender:    d.gender    ?? '',
     createdAt: ts(d.createdAt),
     lastLogin: ts(d.lastLogin),
   };

@@ -40,11 +40,14 @@ function formatDateShort(iso) {
 
 function ProfileBanner({ profile }) {
   const steps = [
-    { label: 'Profile image',   done: !!profile?.profileImageUrl                              },
-    { label: 'Bio (20+ chars)', done: (profile?.bio?.length ?? 0) >= 20                       },
+    { label: 'Mobile number',   done: !!(profile?.phone?.trim())                              },
+    { label: 'Gender',          done: !!(profile?.gender)                                     },
+    { label: 'Category',        done: !!(profile?.categoryId)                                 },
     { label: 'Starting price',  done: (profile?.pricePerHour ?? 0) > 0                        },
     { label: 'Location set',    done: !!(profile?.location?.lat || profile?.location?.address) },
     { label: 'Experience',      done: (profile?.experienceYears ?? 0) > 0                     },
+    { label: 'Profile image',   done: !!profile?.profileImageUrl                              },
+    { label: 'Bio (20+ chars)', done: (profile?.bio?.length ?? 0) >= 20                       },
   ];
   const pct = Math.round(steps.filter((s) => s.done).length / steps.length * 100);
   if (pct === 100) return null;

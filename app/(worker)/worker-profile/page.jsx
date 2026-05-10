@@ -74,6 +74,14 @@ const DOC_TYPES = [
   },
 ];
 
+const GENDER_OPTIONS = [
+  { value: '',                  label: 'Select gender…'    },
+  { value: 'male',              label: 'Male'              },
+  { value: 'female',            label: 'Female'            },
+  { value: 'non-binary',        label: 'Non-binary'        },
+  { value: 'prefer-not-to-say', label: 'Prefer not to say' },
+];
+
 const STATUS_BADGES = {
   pending:  { label: 'Under Review', cls: 'bg-amber-100  text-amber-700'  },
   verified: { label: 'Verified',     cls: 'bg-green-100  text-green-700'  },
@@ -577,6 +585,8 @@ export default function WorkerProfilePage() {
   const [documents,         setDocuments]         = useState({});
   const [selectedDocType,   setSelectedDocType]   = useState(null);
   const [locationError,     setLocationError]     = useState('');
+  const [gender,            setGender]            = useState('');
+  const [genderError,       setGenderError]       = useState('');
 
   // See two-effect category pre-fill fix below
   const [loadedProfile, setLoadedProfile] = useState(null);
@@ -597,6 +607,7 @@ export default function WorkerProfilePage() {
       experienceYears: 0,
       experienceDesc:  '',
       selectedDocType: undefined,
+      gender:          '',
     },
   });
 
@@ -615,6 +626,7 @@ export default function WorkerProfilePage() {
     !!(currentLocation?.address || currentLocation?.lat), // Location
     !!(watchExp > 0),                                   // Experience
     !!(watchPrice > 0),                                 // Starting amount
+    !!gender,                                           // Gender
     !!(Object.values(documents).some((d) => d?.url)),   // At least 1 document
   ];
 
@@ -635,6 +647,7 @@ export default function WorkerProfilePage() {
           setSelectedSkills(p.skills ?? []);
           setProfileImageUrl(p.profileImageUrl ?? '');
           setDocuments(p.documents ?? {});
+          setGender(p.gender ?? '');
 
           // Restore selectedDocType from saved documents
           const savedDocType = Object.keys(p.documents ?? {}).find(
@@ -695,6 +708,13 @@ export default function WorkerProfilePage() {
 
   async function onSubmit(data) {
     // Extra validation for fields not in react-hook-form
+    if (!gender) {
+      setGenderError('Please select a gender.');
+      document.getElementById('gender-section')?.scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
+    setGenderError('');
+
     if (!currentLocation?.address && !currentLocation?.lat) {
       setLocationError('Location is required. Please set your location.');
       document.getElementById('location-section')?.scrollIntoView({ behavior: 'smooth' });
@@ -706,6 +726,7 @@ export default function WorkerProfilePage() {
     try {
       await updateWorkerProfile(user.uid, {
         ...data,
+        gender:          gender,
         skills:          selectedSkills,
         location:        currentLocation ?? null,
         profileImageUrl: profileImageUrl,
@@ -815,6 +836,30 @@ export default function WorkerProfilePage() {
               <p className="text-xs text-gray-400 mt-1">
                 Used by customers to contact you directly.
               </p>
+            )}
+          </div>
+
+          {/* Gender — required */}
+          <div id="gender-section">
+            <label className={labelCls}>
+              Gender <span className="text-red-500">*</span>
+            </label>
+            <select
+              value={gender}
+              onChange={(e) => {
+                setGender(e.target.value);
+                if (e.target.value) setGenderError('');
+              }}
+              className={`${inputCls} ${genderError ? 'border-red-400 ring-1 ring-red-400' : ''}`}
+            >
+              {GENDER_OPTIONS.map(({ value, label }) => (
+                <option key={value} value={value} disabled={value === ''}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            {genderError && (
+              <p className="mt-1 text-xs text-red-500">{genderError}</p>
             )}
           </div>
 

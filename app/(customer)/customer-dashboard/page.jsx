@@ -13,7 +13,7 @@ import LoadingSpinner                    from '@/components/shared/LoadingSpinne
 import { formatPrice }                   from '@/lib/pricing';
 import {
   BookingIcon, ServicesIcon, ArrowRightIcon,
-  LogoutIcon, UserIcon, StarIcon,
+  LogoutIcon, UserIcon, StarIcon, EditIcon,
 }                                        from '@/components/icons';
 
 const STATUS_CLS = {
@@ -29,6 +29,74 @@ const JOB_STATUS_CLS = {
   accepted: 'bg-green-100  text-green-700',
   closed:   'bg-gray-100   text-gray-500',
 };
+
+// ─── Profile completion banner ────────────────────────────────────────────────
+
+function ProfileBanner({ user }) {
+  const steps = [
+    { label: 'Full name',      done: !!(user?.name?.trim())                              },
+    { label: 'Mobile number',  done: !!(user?.phone?.trim())                             },
+    { label: 'Gender',         done: !!(user?.gender)                                    },
+    { label: 'Location',       done: !!(user?.location?.address || user?.location?.lat)  },
+  ];
+  const pct = Math.round(steps.filter((s) => s.done).length / steps.length * 100);
+  if (pct === 100) return null;
+
+  return (
+    <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5">
+      <div className="flex items-start gap-4">
+        <EditIcon className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
+        <div className="flex-1">
+          <h3 className="font-bold text-amber-900">
+            Complete your profile ({pct}%)
+          </h3>
+          <p className="text-amber-700 text-xs mt-0.5 mb-2">
+            Complete your profile so workers can reach you easily.
+          </p>
+          <div className="h-2 bg-amber-200 rounded-full overflow-hidden mb-2">
+            <div
+              className="h-full bg-amber-500 rounded-full transition-all duration-500"
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {steps.map(({ label, done }) => (
+              <span
+                key={label}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full
+                            text-xs font-medium
+                            ${done
+                              ? 'bg-green-100 text-green-700'
+                              : 'bg-amber-100 text-amber-700'}`}
+              >
+                {done ? (
+                  <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24"
+                       stroke="currentColor" strokeWidth={2.5}>
+                    <path strokeLinecap="round" strokeLinejoin="round"
+                      d="M4.5 12.75l6 6 9-13.5" />
+                  </svg>
+                ) : (
+                  <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24"
+                       stroke="currentColor" strokeWidth={2}>
+                    <circle cx="12" cy="12" r="9" />
+                  </svg>
+                )}
+                {label}
+              </span>
+            ))}
+          </div>
+        </div>
+        <Link
+          href="/customer-profile"
+          className="px-3 py-2 bg-amber-500 hover:bg-amber-600 text-white text-sm
+                     font-semibold rounded-xl transition-colors shrink-0"
+        >
+          Edit Profile
+        </Link>
+      </div>
+    </div>
+  );
+}
 
 function LocationPinIcon({ className }) {
   return (
@@ -155,6 +223,9 @@ export default function CustomerDashboardPage() {
           </button>
         </div>
       </div>
+
+      {/* Profile completion banner */}
+      <ProfileBanner user={user} />
 
       {/* Stats */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
