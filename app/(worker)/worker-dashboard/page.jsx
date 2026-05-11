@@ -681,14 +681,13 @@ export default function WorkerDashboardPage() {
           </div>
         )}
       </div>
-    {/* Auto-opens after worker accepts a booking */}
+      {/* Auto-opens after worker accepts a booking */}
       {chatCustomer && (
         <ChatModal
           peer={chatCustomer}
           onClose={() => setChatCustomer(null)}
         />
       )}
-
     </div>
   );
 }

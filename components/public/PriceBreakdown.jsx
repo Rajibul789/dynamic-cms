@@ -46,9 +46,9 @@ export default function PriceBreakdown({
       cls:   'text-gray-500',
     },
     {
-      label: `GST (${gstPercent}%)`,
+      label: `GST on platform fee (${gstPercent}%)`,
       value: `+${formatPrice(gstAmount)}`,
-      hint:  `Applied on worker fee + platform fee`,
+      hint:  `Applied on platform fee only (not on worker earnings)`,
       cls:   'text-gray-500',
     },
   ];
@@ -159,7 +159,7 @@ export default function PriceBreakdown({
             <div className="w-2 h-2 rounded-full bg-green-400" />
             <p className="text-xs text-gray-400">
               Worker receives <strong className="text-gray-600">{formatPrice(basePrice)}</strong> directly.
-              Platform fee and GST are collected by the platform.
+              Platform fee + GST on platform fee are collected by the platform.
             </p>
           </div>
         </div>
