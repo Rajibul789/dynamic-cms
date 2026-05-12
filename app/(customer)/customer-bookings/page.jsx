@@ -247,7 +247,7 @@ export default function CustomerBookingsPage() {
         <div className="space-y-4">
           {filtered.map((booking) => {
             const statusInfo = STATUS_STYLES[booking.status] ?? STATUS_STYLES.pending;
-            const canCancel  = booking.status === 'pending';
+            const canCancel  = booking.status === 'pending' && booking.paymentStatus !== 'paid';
             const canReview  = booking.status === 'completed';
 
             return (
@@ -299,6 +299,31 @@ export default function CustomerBookingsPage() {
                     </div>
                   )}
                 </div>
+
+                {/* Worker phone — revealed after payment */}
+                {booking.paymentStatus === 'paid' && (
+                  <div className="flex items-center gap-3 px-4 py-3 bg-green-50
+                                  border border-green-200 rounded-xl">
+                    <svg className="w-4 h-4 text-green-600 shrink-0" fill="none"
+                         viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round"
+                        d="M2.25 6.75c0 8.284 6.716 15 15 15h2.25a2.25 2.25 0 002.25-2.25v-1.372
+                           c0-.516-.351-.966-.852-1.091l-4.423-1.106c-.44-.11-.902.055-1.173.417
+                           l-.97 1.293c-.282.376-.769.542-1.21.38a12.035 12.035 0 01-7.143-7.143
+                           c-.162-.441.004-.928.38-1.21l1.293-.97c.363-.271.527-.734.417-1.173
+                           L6.963 3.102a1.125 1.125 0 00-1.091-.852H4.5A2.25 2.25 0 002.25
+                           4.5v2.25z" />
+                    </svg>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-semibold text-green-700">
+                        Worker Mobile — revealed after payment
+                      </p>
+                      <p className="font-bold text-green-900">
+                        {booking.workerPhone ?? 'Not provided by worker'}
+                      </p>
+                    </div>
+                  </div>
+                )}
 
                 {/* Actions */}
                 <div className="flex gap-2 flex-wrap">

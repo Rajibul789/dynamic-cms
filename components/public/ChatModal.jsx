@@ -12,6 +12,7 @@ import {
 }                                                    from '@/components/icons';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
+
 function timeStr(iso) {
   if (!iso) return '';
   return new Date(iso).toLocaleTimeString('en-IN', {
@@ -20,10 +21,10 @@ function timeStr(iso) {
 }
 
 // ── Message bubble ────────────────────────────────────────────────────────────
+
 function Bubble({ msg, isSelf }) {
   const time = timeStr(msg.createdAt);
 
-  // System messages (centered)
   if (msg.type === 'system' || msg.type === 'booking_created') {
     return (
       <div className="flex justify-center my-3">
@@ -35,16 +36,13 @@ function Bubble({ msg, isSelf }) {
     );
   }
 
-  // Price proposal
   if (msg.type === 'price_proposal') {
     return (
       <div className={`flex ${isSelf ? 'justify-end' : 'justify-start'} mb-3`}>
-        <div
-          className={`max-w-[80%] rounded-2xl px-4 py-3 space-y-1.5
-                      ${isSelf
-                        ? 'bg-blue-600 text-white rounded-br-sm'
-                        : 'bg-white border-2 border-blue-200 rounded-bl-sm'}`}
-        >
+        <div className={`max-w-[80%] rounded-2xl px-4 py-3 space-y-1.5
+                         ${isSelf
+                           ? 'bg-blue-600 text-white rounded-br-sm'
+                           : 'bg-white border-2 border-blue-200 rounded-bl-sm'}`}>
           <p className={`text-xs font-semibold uppercase tracking-wide
                          ${isSelf ? 'text-blue-200' : 'text-blue-500'}`}>
             Price Proposal
@@ -52,8 +50,56 @@ function Bubble({ msg, isSelf }) {
           <p className={`text-2xl font-extrabold ${isSelf ? 'text-white' : 'text-blue-700'}`}>
             {formatPrice(msg.proposedPrice ?? 0)}
           </p>
-          <p className={`text-xs ${isSelf ? 'text-blue-300' : 'text-gray-400'}`}>
-            {msg.text}
+          <p className={`text-xs ${isSelf ? 'text-blue-300' : 'text-gray-400'}`}>{msg.text}</p>
+          <p className={`text-[10px] text-right ${isSelf ? 'text-blue-300' : 'text-gray-300'}`}>
+            {time}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (msg.type === 'price_accepted') {
+    return (
+      <div className={`flex ${isSelf ? 'justify-end' : 'justify-start'} mb-3`}>
+        <div className={`max-w-[80%] rounded-2xl px-4 py-3 space-y-1
+                         ${isSelf
+                           ? 'bg-green-600 text-white rounded-br-sm'
+                           : 'bg-green-50 border-2 border-green-300 rounded-bl-sm'}`}>
+          <div className="flex items-center gap-1.5">
+            <CheckIcon className={`w-4 h-4 ${isSelf ? 'text-green-200' : 'text-green-600'}`} />
+            <p className={`text-xs font-semibold ${isSelf ? 'text-green-200' : 'text-green-600'}`}>
+              Customer Agreed
+            </p>
+          </div>
+          <p className={`text-2xl font-extrabold ${isSelf ? 'text-white' : 'text-green-700'}`}>
+            {formatPrice(msg.proposedPrice ?? 0)}
+          </p>
+          <p className={`text-xs ${isSelf ? 'text-green-300' : 'text-gray-500'}`}>{msg.text}</p>
+          <p className={`text-[10px] text-right ${isSelf ? 'text-green-300' : 'text-gray-300'}`}>
+            {time}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (msg.type === 'price_confirmed_worker') {
+    return (
+      <div className={`flex ${isSelf ? 'justify-end' : 'justify-start'} mb-3`}>
+        <div className={`max-w-[80%] rounded-2xl px-4 py-3 space-y-1
+                         ${isSelf
+                           ? 'bg-blue-700 text-white rounded-br-sm'
+                           : 'bg-blue-50 border-2 border-blue-400 rounded-bl-sm'}`}>
+          <div className="flex items-center gap-1.5">
+            <CheckIcon className={`w-4 h-4 ${isSelf ? 'text-blue-200' : 'text-blue-600'}`} />
+            <CheckIcon className={`w-4 h-4 ${isSelf ? 'text-blue-200' : 'text-blue-600'}`} />
+            <p className={`text-xs font-semibold ${isSelf ? 'text-blue-200' : 'text-blue-700'}`}>
+              Worker Confirmed — Ready for Payment
+            </p>
+          </div>
+          <p className={`text-2xl font-extrabold ${isSelf ? 'text-white' : 'text-blue-800'}`}>
+            {formatPrice(msg.proposedPrice ?? 0)}
           </p>
           <p className={`text-[10px] text-right ${isSelf ? 'text-blue-300' : 'text-gray-300'}`}>
             {time}
@@ -63,42 +109,12 @@ function Bubble({ msg, isSelf }) {
     );
   }
 
-  // Price accepted
-  if (msg.type === 'price_accepted') {
-    return (
-      <div className={`flex ${isSelf ? 'justify-end' : 'justify-start'} mb-3`}>
-        <div
-          className={`max-w-[80%] rounded-2xl px-4 py-3 space-y-1
-                      ${isSelf
-                        ? 'bg-green-600 text-white rounded-br-sm'
-                        : 'bg-green-50 border-2 border-green-300 rounded-bl-sm'}`}
-        >
-          <div className="flex items-center gap-1.5">
-            <CheckIcon className={`w-4 h-4 ${isSelf ? 'text-green-200' : 'text-green-600'}`} />
-            <p className={`text-xs font-semibold ${isSelf ? 'text-green-200' : 'text-green-600'}`}>
-              Price Accepted
-            </p>
-          </div>
-          <p className={`text-2xl font-extrabold ${isSelf ? 'text-white' : 'text-green-700'}`}>
-            {formatPrice(msg.proposedPrice ?? 0)}
-          </p>
-          <p className={`text-[10px] text-right ${isSelf ? 'text-green-300' : 'text-gray-300'}`}>
-            {time}
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  // Normal text
   return (
     <div className={`flex ${isSelf ? 'justify-end' : 'justify-start'} mb-2`}>
-      <div
-        className={`max-w-[80%] rounded-2xl px-4 py-2.5
-                    ${isSelf
-                      ? 'bg-blue-600 text-white rounded-br-sm'
-                      : 'bg-white border border-gray-100 text-gray-900 shadow-sm rounded-bl-sm'}`}
-      >
+      <div className={`max-w-[80%] rounded-2xl px-4 py-2.5
+                       ${isSelf
+                         ? 'bg-blue-600 text-white rounded-br-sm'
+                         : 'bg-white border border-gray-100 text-gray-900 shadow-sm rounded-bl-sm'}`}>
         <p className="text-sm leading-relaxed">{msg.text}</p>
         <p className={`text-[10px] mt-0.5 text-right
                        ${isSelf ? 'text-blue-300' : 'text-gray-300'}`}>
@@ -109,27 +125,97 @@ function Bubble({ msg, isSelf }) {
   );
 }
 
+// ── Worker warning modal ──────────────────────────────────────────────────────
+
+function WorkerWarningModal({ price, onConfirm, onCancel, confirming }) {
+  return (
+    <div className="fixed inset-0 z-[60] bg-black/60 flex items-center justify-center p-4">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6 space-y-4">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 bg-amber-100 rounded-xl flex items-center
+                          justify-center shrink-0">
+            <WarningIcon className="w-5 h-5 text-amber-600" />
+          </div>
+          <h3 className="font-bold text-gray-900">Confirm Final Price</h3>
+        </div>
+
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
+          <p className="text-amber-800 text-sm font-semibold mb-1">
+            ⚠ Important — Please read before confirming
+          </p>
+          <p className="text-amber-700 text-sm leading-relaxed">
+            Once the customer completes payment, <strong>this booking cannot be
+            cancelled</strong>. Make sure you have discussed all work details,
+            requirements, and pricing before confirming.
+          </p>
+        </div>
+
+        <div className="bg-gray-50 rounded-xl p-3 flex items-center justify-between">
+          <span className="text-gray-600 text-sm font-medium">Final agreed price</span>
+          <span className="text-xl font-bold text-gray-900">{formatPrice(price)}</span>
+        </div>
+
+        <div className="flex gap-3">
+          <button
+            onClick={onCancel}
+            disabled={confirming}
+            className="flex-1 py-3 border-2 border-gray-200 text-gray-600 font-semibold
+                       rounded-xl hover:border-gray-300 transition-colors disabled:opacity-50"
+          >
+            Go Back
+          </button>
+          <button
+            onClick={onConfirm}
+            disabled={confirming}
+            className="flex-1 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold
+                       rounded-xl transition-colors disabled:opacity-50
+                       flex items-center justify-center gap-2"
+          >
+            {confirming ? (
+              <><SpinnerIcon className="w-4 h-4" /> Confirming…</>
+            ) : (
+              <><CheckIcon className="w-4 h-4" /> Confirm Price</>
+            )}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── Main ChatModal ─────────────────────────────────────────────────────────────
+
 /**
- * @param {{
- *   peer:    object   — the worker (when customer opens) or customer (when worker opens)
- *   onClose: () => void
- * }} props
+ * Part 2 — Chat-first booking flow
+ *
+ * FLOW:
+ *   1. Customer clicks "Book" → this modal opens
+ *   2. Both discuss work + price in chat
+ *   3. Worker proposes final price
+ *   4. Customer accepts (customerConfirmed = true)
+ *   5. Worker explicitly confirms (workerConfirmed = true) with warning
+ *   6. readyForPayment = true → "Proceed to Payment" button shows
+ *   7. Customer clicks Proceed → BookingModal opens with confirmed price
+ *
+ * @param {{ peer: object, onClose: () => void }} props
  */
 export default function ChatModal({ peer, onClose }) {
   const { user }    = usePublicAuthStore();
   const {
     activeChatId, activeChat, messages, msgsLoading,
-    openChat, closeChat, sendMessage, proposePrice, acceptPrice, markChatBooked,
+    openChat, closeChat, sendMessage, proposePrice,
+    acceptPrice, confirmFinalPrice, markChatBooked,
   }                 = useChatStore();
   const toast       = useToast((s) => s.show);
 
-  const [text,            setText]           = useState('');
-  const [sending,         setSending]        = useState(false);
-  const [piiWarning,      setPIIWarning]     = useState('');
-  const [showPriceInput,  setShowPriceInput] = useState(false);
-  const [priceInput,      setPriceInput]     = useState('');
-  const [showBooking,     setShowBooking]    = useState(false);
+  const [text,               setText]              = useState('');
+  const [sending,            setSending]           = useState(false);
+  const [piiWarning,         setPIIWarning]        = useState('');
+  const [showPriceInput,     setShowPriceInput]    = useState(false);
+  const [priceInput,         setPriceInput]        = useState('');
+  const [showBooking,        setShowBooking]       = useState(false);
+  const [showWorkerWarning,  setShowWorkerWarning] = useState(false);
+  const [confirming,         setConfirming]        = useState(false);
 
   const msgsEndRef = useRef(null);
   const textRef    = useRef(null);
@@ -137,6 +223,12 @@ export default function ChatModal({ peer, onClose }) {
   const isWorker   = user?.role === 'worker';
   const isCustomer = user?.role === 'customer';
   const chatId     = user && peer ? getChatId(user.uid, peer.uid ?? peer.id) : null;
+
+  const chatStatus        = activeChat?.status          ?? 'active';
+  const confirmedPrice    = activeChat?.confirmedPrice  ?? null;
+  const customerConfirmed = activeChat?.customerConfirmed ?? false;
+  const workerConfirmed   = activeChat?.workerConfirmed   ?? false;
+  const readyForPayment   = activeChat?.readyForPayment   ?? false;
 
   // Open chat session
   useEffect(() => {
@@ -154,20 +246,15 @@ export default function ChatModal({ peer, onClose }) {
     return () => closeChat();
   }, [user?.uid, peer?.uid ?? peer?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Scroll to bottom on new messages
   useEffect(() => {
     msgsEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
-  // Focus input
   useEffect(() => {
     setTimeout(() => textRef.current?.focus(), 300);
   }, []);
 
-  const self = user
-    ? { uid: user.uid, name: user.name, role: user.role }
-    : null;
-
+  const self   = user ? { uid: user.uid, name: user.name, role: user.role } : null;
   const peerObj = peer
     ? {
         uid:             peer.uid ?? peer.id,
@@ -177,11 +264,12 @@ export default function ChatModal({ peer, onClose }) {
       }
     : null;
 
+  // ── Send message ──────────────────────────────────────────────────────────
+
   async function handleSend() {
     const trimmed = text.trim();
     if (!trimmed || sending || !chatId || !self || !peerObj) return;
 
-    // ── PII check — message is BLOCKED before it reaches Firestore ──────────
     const { safe, warning } = validateChatMessage(trimmed);
     if (!safe) {
       setPIIWarning(warning ?? 'Personal information is not allowed before booking.');
@@ -191,7 +279,6 @@ export default function ChatModal({ peer, onClose }) {
 
     setPIIWarning('');
     setSending(true);
-
     try {
       await sendMessage({ chatId, self, peer: peerObj, text: trimmed, type: 'text' });
       setText('');
@@ -201,6 +288,8 @@ export default function ChatModal({ peer, onClose }) {
       setSending(false);
     }
   }
+
+  // ── Worker: propose price ─────────────────────────────────────────────────
 
   async function handleProposePrice() {
     const price = parseFloat(priceInput);
@@ -218,6 +307,8 @@ export default function ChatModal({ peer, onClose }) {
     }
   }
 
+  // ── Customer: accept proposed price ──────────────────────────────────────
+
   async function handleAcceptPrice(price) {
     if (!chatId || !self || !peerObj) return;
     setSending(true);
@@ -227,6 +318,21 @@ export default function ChatModal({ peer, onClose }) {
       toast(err.message ?? 'Failed to accept price.', 'error');
     } finally {
       setSending(false);
+    }
+  }
+
+  // ── Worker: confirm final price (shows warning first) ─────────────────────
+
+  async function handleWorkerConfirm() {
+    if (!chatId || !self) return;
+    setConfirming(true);
+    try {
+      await confirmFinalPrice({ chatId, self });
+      setShowWorkerWarning(false);
+    } catch (err) {
+      toast(err.message ?? 'Failed to confirm price.', 'error');
+    } finally {
+      setConfirming(false);
     }
   }
 
@@ -242,19 +348,18 @@ export default function ChatModal({ peer, onClose }) {
     .reverse()
     .find((m) => m.type === 'price_proposal');
 
-  const chatStatus    = activeChat?.status    ?? 'active';
-  const confirmedPrice = activeChat?.confirmedPrice;
-
-  // Worker object for BookingModal (with confirmed price)
+  // Worker object for BookingModal
   const workerForBooking = peer
     ? {
         ...peer,
-        id:           peer.uid ?? peer.id,
+        id:            peer.uid ?? peer.id,
         startingPrice: confirmedPrice ?? peer.startingPrice ?? peer.pricePerHour ?? 0,
       }
     : null;
 
   if (!user || !peer) return null;
+
+  const isBooked = chatStatus === 'booked';
 
   return (
     <>
@@ -285,14 +390,26 @@ export default function ChatModal({ peer, onClose }) {
               <p className="text-gray-400 text-xs">{peer.categoryName}</p>
             </div>
 
-            {/* Chat status */}
-            {chatStatus === 'price_confirmed' && (
+            {/* Status badges */}
+            {readyForPayment && (
               <span className="px-2.5 py-0.5 rounded-full bg-green-100 text-green-700
-                               text-xs font-semibold shrink-0">
-                Price Agreed
+                               text-xs font-semibold shrink-0 border border-green-200">
+                ✓ Ready to Pay
               </span>
             )}
-            {chatStatus === 'booked' && (
+            {!readyForPayment && customerConfirmed && !workerConfirmed && isWorker && (
+              <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-700
+                               text-xs font-semibold shrink-0 border border-amber-200">
+                Awaiting Your Confirmation
+              </span>
+            )}
+            {!readyForPayment && customerConfirmed && !workerConfirmed && isCustomer && (
+              <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-700
+                               text-xs font-semibold shrink-0 border border-amber-200">
+                Awaiting Worker
+              </span>
+            )}
+            {isBooked && (
               <span className="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-700
                                text-xs font-semibold shrink-0">
                 Booked
@@ -310,7 +427,7 @@ export default function ChatModal({ peer, onClose }) {
           {/* ── PII warning ──────────────────────────────────────────── */}
           {piiWarning && (
             <div className="px-4 py-2.5 bg-red-50 border-b border-red-100
-                            flex items-start gap-2 shrink-0 animate-fade-in">
+                            flex items-start gap-2 shrink-0">
               <WarningIcon className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
               <p className="text-red-700 text-xs leading-relaxed">{piiWarning}</p>
             </div>
@@ -343,81 +460,161 @@ export default function ChatModal({ peer, onClose }) {
                 <p className="font-semibold text-gray-500">Start the conversation</p>
                 <p className="text-gray-400 text-sm mt-1 max-w-xs leading-relaxed">
                   {isCustomer
-                    ? 'Describe your job and discuss the price before booking.'
-                    : 'Ask about the job details, then propose your price.'}
+                    ? 'Describe your job requirements and discuss the price before booking.'
+                    : 'Understand the job details, then propose your final price.'}
                 </p>
               </div>
             ) : (
               messages.map((msg) => (
-                <Bubble
-                  key={msg.id}
-                  msg={msg}
-                  isSelf={msg.senderId === user.uid}
-                />
+                <Bubble key={msg.id} msg={msg} isSelf={msg.senderId === user.uid} />
               ))
             )}
 
-            {/* ── Accept price prompt (customer, when price is proposed) ── */}
+            {/* ── STEP 1: Customer accepts proposed price ────────────── */}
             {isCustomer &&
               latestProposal &&
-              chatStatus === 'price_proposed' && (
+              chatStatus === 'price_proposed' &&
+              !customerConfirmed && (
                 <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4
                                 space-y-3 mt-3">
                   <div>
                     <p className="font-bold text-blue-900 text-sm">
-                      Price Proposed by {peer.name}
+                      {peer.name} proposed a price
                     </p>
                     <p className="text-3xl font-extrabold text-blue-700">
                       {formatPrice(latestProposal.proposedPrice ?? 0)}
                     </p>
+                    <p className="text-blue-600 text-xs mt-0.5">
+                      If you agree, click Accept. The worker will then give their final confirmation.
+                    </p>
                   </div>
                   <button
-                    onClick={() =>
-                      handleAcceptPrice(latestProposal.proposedPrice ?? 0)
-                    }
+                    onClick={() => handleAcceptPrice(latestProposal.proposedPrice ?? 0)}
                     disabled={sending}
                     className="w-full py-3 bg-green-600 hover:bg-green-700 text-white
                                font-bold rounded-xl transition-colors disabled:opacity-50
                                flex items-center justify-center gap-2"
                   >
                     <CheckIcon className="w-4 h-4" />
-                    Accept Price
+                    Accept Price — {formatPrice(latestProposal.proposedPrice ?? 0)}
                   </button>
                 </div>
               )}
 
-            {/* ── Book with confirmed price (customer) ─────────────────── */}
+            {/* ── STEP 2: Customer waiting for worker to confirm ─────── */}
             {isCustomer &&
-              chatStatus === 'price_confirmed' &&
-              confirmedPrice && (
-                <div className="bg-green-50 border border-green-300 rounded-2xl p-4
+              customerConfirmed &&
+              !workerConfirmed && (
+                <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4
+                                space-y-2 mt-3">
+                  <div className="flex items-center gap-2">
+                    <SpinnerIcon className="w-4 h-4 text-amber-500" />
+                    <p className="font-semibold text-amber-800 text-sm">
+                      Waiting for {peer.name} to give final confirmation
+                    </p>
+                  </div>
+                  <p className="text-amber-700 text-xs leading-relaxed">
+                    You've agreed to{' '}
+                    <strong>{formatPrice(confirmedPrice ?? 0)}</strong>.
+                    The worker needs to confirm before payment can proceed.
+                  </p>
+                </div>
+              )}
+
+            {/* ── STEP 3: Worker sees "confirm final price" prompt ───── */}
+            {isWorker &&
+              customerConfirmed &&
+              !workerConfirmed && (
+                <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4
                                 space-y-3 mt-3">
                   <div>
-                    <p className="font-bold text-green-900 text-sm">
-                      Price Agreed!
+                    <p className="font-bold text-blue-900 text-sm">
+                      Customer agreed — Confirm your final price
                     </p>
-                    <p className="text-3xl font-extrabold text-green-700">
-                      {formatPrice(confirmedPrice)}
+                    <p className="text-3xl font-extrabold text-blue-700">
+                      {formatPrice(confirmedPrice ?? 0)}
                     </p>
-                    <p className="text-green-600 text-xs mt-0.5">
-                      You and {peer.name} have agreed on this amount.
+                    <p className="text-blue-600 text-xs mt-0.5">
+                      If you're satisfied with the terms, confirm the price to allow the
+                      customer to proceed to payment.
                     </p>
                   </div>
                   <button
-                    onClick={() => setShowBooking(true)}
+                    onClick={() => setShowWorkerWarning(true)}
                     className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white
                                font-bold rounded-xl transition-colors flex items-center
                                justify-center gap-2"
                   >
-                    Book Now — {formatPrice(confirmedPrice)}
-                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24"
-                         stroke="currentColor" strokeWidth={2}>
-                      <path strokeLinecap="round" strokeLinejoin="round"
-                        d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
-                    </svg>
+                    <CheckIcon className="w-4 h-4" />
+                    Confirm Final Price
                   </button>
                 </div>
               )}
+
+            {/* ── STEP 4: Both confirmed — Proceed button (customer) ─── */}
+            {isCustomer && readyForPayment && confirmedPrice && (
+              <div className="bg-green-50 border border-green-300 rounded-2xl p-4
+                              space-y-3 mt-3">
+                <div>
+                  <div className="flex items-center gap-2 mb-1">
+                    <CheckIcon className="w-4 h-4 text-green-600" />
+                    <CheckIcon className="w-4 h-4 text-green-600" />
+                    <p className="font-bold text-green-900 text-sm">
+                      Both parties confirmed!
+                    </p>
+                  </div>
+                  <p className="text-3xl font-extrabold text-green-700">
+                    {formatPrice(confirmedPrice)}
+                  </p>
+                  <p className="text-green-600 text-xs mt-0.5">
+                    You and {peer.name} have both agreed. Proceed to complete the booking.
+                  </p>
+                </div>
+                {/* PART 4: Cannot-cancel warning — prominent red banner */}
+                <div className="flex items-start gap-3 px-4 py-3.5 bg-red-50
+                                border-2 border-red-200 rounded-2xl">
+                  <svg className="w-5 h-5 text-red-500 shrink-0 mt-0.5" fill="none"
+                       viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round"
+                      d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71
+                         c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5
+                         -3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
+                  </svg>
+                  <p className="text-red-700 text-sm leading-relaxed">
+                    <strong>After completing the booking payment, this booking
+                    cannot be cancelled.</strong>
+                  </p>
+                </div>
+                <button
+                  onClick={() => setShowBooking(true)}
+                  className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white
+                             font-bold rounded-xl transition-colors flex items-center
+                             justify-center gap-2"
+                >
+                  Proceed to Payment — {formatPrice(confirmedPrice)}
+                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24"
+                       stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round"
+                      d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
+                  </svg>
+                </button>
+              </div>
+            )}
+
+            {/* Worker: both confirmed status ────────────────────────── */}
+            {isWorker && readyForPayment && confirmedPrice && !isBooked && (
+              <div className="bg-green-50 border border-green-200 rounded-2xl p-4 mt-3">
+                <div className="flex items-center gap-2 mb-1">
+                  <CheckIcon className="w-4 h-4 text-green-600" />
+                  <CheckIcon className="w-4 h-4 text-green-600" />
+                  <p className="font-bold text-green-900 text-sm">Price Confirmed</p>
+                </div>
+                <p className="text-green-700 text-xs">
+                  {formatPrice(confirmedPrice)} — Customer can now proceed to payment.
+                  Once payment is completed, the booking cannot be cancelled.
+                </p>
+              </div>
+            )}
 
             <div ref={msgsEndRef} />
           </div>
@@ -437,9 +634,7 @@ export default function ChatModal({ peer, onClose }) {
                   className="flex-1 text-sm outline-none text-gray-900"
                   autoFocus
                   min="1"
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleProposePrice();
-                  }}
+                  onKeyDown={(e) => { if (e.key === 'Enter') handleProposePrice(); }}
                 />
               </div>
               <button
@@ -466,8 +661,8 @@ export default function ChatModal({ peer, onClose }) {
             {/* Worker: propose price button */}
             {isWorker &&
               !showPriceInput &&
-              chatStatus !== 'price_confirmed' &&
-              chatStatus !== 'booked' && (
+              !readyForPayment &&
+              !isBooked && (
                 <button
                   onClick={() => setShowPriceInput(true)}
                   className="w-full py-2 border-2 border-blue-200 text-blue-600 text-sm
@@ -491,8 +686,10 @@ export default function ChatModal({ peer, onClose }) {
                 onChange={(e) => { setText(e.target.value); setPIIWarning(''); }}
                 onKeyDown={handleKeyDown}
                 placeholder={
-                  chatStatus === 'booked'
+                  isBooked
                     ? 'Booking confirmed — contact details shared after payment.'
+                    : readyForPayment && isCustomer
+                    ? 'Proceed to payment above, or continue chatting…'
                     : 'Type a message…'
                 }
                 className="flex-1 resize-none rounded-xl border border-gray-200
@@ -500,11 +697,11 @@ export default function ChatModal({ peer, onClose }) {
                            focus:outline-none focus:ring-2 focus:ring-blue-500
                            max-h-24"
                 rows={1}
-                disabled={chatStatus === 'booked'}
+                disabled={isBooked}
               />
               <button
                 onClick={handleSend}
-                disabled={!text.trim() || sending || chatStatus === 'booked'}
+                disabled={!text.trim() || sending || isBooked}
                 className="p-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl
                            transition-colors disabled:opacity-40 shrink-0"
                 aria-label="Send"
@@ -524,14 +721,23 @@ export default function ChatModal({ peer, onClose }) {
         </div>
       </div>
 
-      {/* Booking modal opened from chat with confirmed price */}
+      {/* Worker warning modal — before confirming final price */}
+      {showWorkerWarning && confirmedPrice && (
+        <WorkerWarningModal
+          price={confirmedPrice}
+          onConfirm={handleWorkerConfirm}
+          onCancel={() => setShowWorkerWarning(false)}
+          confirming={confirming}
+        />
+      )}
+
+      {/* Booking modal — opens only after both confirmed, customer clicks Proceed */}
       {showBooking && workerForBooking && confirmedPrice && (
         <BookingModal
           worker={workerForBooking}
           confirmedPrice={confirmedPrice}
           onClose={async () => {
             setShowBooking(false);
-            // Mark the chat as booked after booking is confirmed
             if (chatId) await markChatBooked(chatId);
             onClose();
           }}

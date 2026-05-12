@@ -401,22 +401,131 @@ export default function BookingModal({ worker, onClose, confirmedPrice = null, o
                     : 'Pay the worker directly on site.'}
                 </p>
               </div>
+
+              {/* ── PART 4: Cannot-cancel warning on confirm step ──── */}
+              <div className="flex items-start gap-3 px-4 py-3.5 bg-red-50 border-2
+                              border-red-200 rounded-2xl">
+                <svg className="w-5 h-5 text-red-500 shrink-0 mt-0.5" fill="none"
+                     viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round"
+                    d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71
+                       c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5
+                       -3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
+                </svg>
+                <p className="text-red-700 text-sm leading-relaxed">
+                  <strong>After completing the booking payment, this booking
+                  cannot be cancelled.</strong>
+                </p>
+              </div>
             </div>
           )}
 
           {/* ── Payment ─────────────────────────────────────────────── */}
           {step === 'payment' && (
-            <div className="p-5 text-center space-y-4">
-              <BookingIcon className="w-12 h-12 text-blue-300 mx-auto" />
-              <p className="font-semibold text-gray-900">Complete your payment</p>
+            <div className="p-5 space-y-4">
+              {/* Worker summary row */}
+              <div className="flex items-center gap-3 p-4 bg-gray-50 rounded-2xl">
+                <div className="w-10 h-10 rounded-xl overflow-hidden bg-gray-100 shrink-0">
+                  {worker.profileImageUrl ? (
+                    <img src={worker.profileImageUrl} alt={worker.name}
+                         className="w-full h-full object-cover" />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center
+                                    bg-blue-50 text-blue-600 font-bold text-sm">
+                      {(worker.name || 'W')[0].toUpperCase()}
+                    </div>
+                  )}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="font-bold text-gray-900 text-sm">{worker.name}</p>
+                  <p className="text-gray-500 text-xs">{worker.categoryName}</p>
+                </div>
+                <div className="text-right">
+                  <p className="text-xs text-gray-400">Final agreed price</p>
+                  <p className="font-bold text-green-700">{formatPrice(confirmedPrice ?? pricing?.basePrice)}</p>
+                </div>
+              </div>
+
+              {/* Full price breakdown */}
               {pricing && (
-                <p className="text-gray-500 text-sm">
-                  {/* ← finalPrice, not totalAmount */}
-                  Secure payment of{' '}
-                  <strong>{formatPrice(pricing.finalPrice)}</strong>{' '}
-                  via Razorpay.
-                </p>
+                <div className="bg-white border-2 border-gray-100 rounded-2xl overflow-hidden">
+                  <div className="px-5 py-3 bg-gray-50 border-b border-gray-100">
+                    <p className="text-xs font-bold text-gray-500 uppercase tracking-widest">
+                      Payment Summary
+                    </p>
+                  </div>
+                  <div className="px-5 py-4 space-y-3">
+                    {[
+                      {
+                        label: 'Agreed price (worker earnings)',
+                        value: formatPrice(pricing.basePrice),
+                        cls:   'text-gray-900 font-semibold',
+                        hint:  'Amount the worker receives directly',
+                      },
+                      {
+                        label: `Platform fee (${pricing.platformPercent}%)`,
+                        value: `+ ${formatPrice(pricing.platformFee)}`,
+                        cls:   'text-gray-600',
+                        hint:  'Service platform commission',
+                      },
+                      {
+                        label: `GST on platform fee (${pricing.gstPercent}%)`,
+                        value: `+ ${formatPrice(pricing.gstAmount)}`,
+                        cls:   'text-gray-600',
+                        hint:  'GST applied only on platform fee',
+                      },
+                    ].map(({ label, value, cls, hint }) => (
+                      <div key={label} className="flex items-start justify-between gap-3">
+                        <div>
+                          <p className="text-sm font-medium text-gray-700">{label}</p>
+                          <p className="text-xs text-gray-400">{hint}</p>
+                        </div>
+                        <span className={`text-sm shrink-0 ${cls}`}>{value}</span>
+                      </div>
+                    ))}
+                    <div className="flex items-center justify-between pt-3
+                                    border-t-2 border-gray-200">
+                      <div>
+                        <p className="font-bold text-gray-900">Total you pay</p>
+                        <p className="text-xs text-gray-400">
+                          Worker receives {formatPrice(pricing.workerReceives)} of this
+                        </p>
+                      </div>
+                      <p className="text-2xl font-extrabold text-blue-600">
+                        {formatPrice(pricing.finalPrice)}
+                      </p>
+                    </div>
+                  </div>
+                </div>
               )}
+
+              {/* Cannot-cancel warning */}
+              <div className="flex items-start gap-3 px-4 py-3 bg-red-50 border
+                              border-red-200 rounded-xl">
+                <svg className="w-4 h-4 text-red-500 shrink-0 mt-0.5" fill="none"
+                     viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round"
+                    d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0
+                       2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0
+                       L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
+                </svg>
+                <p className="text-red-700 text-xs leading-relaxed">
+                  <strong>After completing payment, this booking cannot be cancelled.</strong>
+                  {' '}Please confirm all details before proceeding.
+                </p>
+              </div>
+
+              {/* Secure payment note */}
+              <div className="flex items-center justify-center gap-2 text-gray-400 text-xs">
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24"
+                     stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round"
+                    d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0
+                       002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0
+                       00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
+                </svg>
+                Secured by Razorpay
+              </div>
             </div>
           )}
 
@@ -427,29 +536,59 @@ export default function BookingModal({ worker, onClose, confirmedPrice = null, o
                               justify-center mx-auto">
                 <CheckIcon className="w-8 h-8 text-green-600" />
               </div>
-              <h3 className="text-xl font-bold text-gray-900">Booking Confirmed!</h3>
+              <h3 className="text-xl font-bold text-gray-900">
+                {confirmedPrice ? 'Payment Complete!' : 'Booking Confirmed!'}
+              </h3>
               <p className="text-gray-500 text-sm leading-relaxed">
-                Your booking request has been sent to{' '}
-                <strong>{worker.name}</strong>.
-                Chat with them to discuss details and finalise the price.
+                {confirmedPrice
+                  ? <>Your payment of <strong>{formatPrice(pricing?.finalPrice ?? confirmedPrice)}</strong> was
+                    successful. <strong>{worker.name}</strong>&apos;s contact details are now visible
+                    in your bookings.</>
+                  : <>Your booking request has been sent to{' '}
+                    <strong>{worker.name}</strong>.
+                    Chat with them to discuss details and finalise the price.</>}
               </p>
+
+              {/* Booking summary */}
               <div className="bg-gray-50 rounded-xl p-4 text-sm text-left space-y-2">
                 {[
                   { label: 'Worker',  value: worker.name         },
                   { label: 'Service', value: worker.categoryName },
                   {
                     label: 'Amount',
-                    /* ← finalPrice, not totalAmount */
                     value: pricing ? formatPrice(pricing.finalPrice) : 'TBD',
                   },
-                  { label: 'Status',  value: 'Pending acceptance' },
+                  {
+                    label: 'Payment',
+                    value: confirmedPrice ? '✓ Paid' : 'Pending',
+                  },
                 ].map(({ label, value }) => (
                   <div key={label} className="flex justify-between">
                     <span className="text-gray-400">{label}</span>
-                    <span className="font-medium text-gray-800">{value}</span>
+                    <span className={`font-medium ${label === 'Payment' && confirmedPrice
+                      ? 'text-green-600' : 'text-gray-800'}`}>
+                      {value}
+                    </span>
                   </div>
                 ))}
               </div>
+
+              {/* Post-payment info for customer */}
+              {confirmedPrice && (
+                <div className="flex items-start gap-3 px-4 py-3 bg-blue-50
+                                border border-blue-200 rounded-xl text-left">
+                  <svg className="w-4 h-4 text-blue-500 shrink-0 mt-0.5" fill="none"
+                       viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round"
+                      d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0
+                         001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z" />
+                  </svg>
+                  <p className="text-blue-700 text-xs leading-relaxed">
+                    {worker.name}&apos;s mobile number is now visible in{' '}
+                    <strong>My Bookings</strong>. The chat remains open for coordination.
+                  </p>
+                </div>
+              )}
             </div>
           )}
         </div>

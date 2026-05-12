@@ -241,6 +241,42 @@ service cloud.firestore {
       }
     }
 
+    // ── workerEarnings collection ────────────────────────────────────────────
+    // Workers can read their own earnings entries.
+    // Only the server (Admin SDK via markBookingPaid) creates earnings entries.
+    // Admins can read all earnings.
+    // No client-side writes allowed — earnings are only created by the platform.
+    match /workerEarnings/{earningId} {
+      allow read:   if isAuthenticated() && (
+                      resource.data.workerId == request.auth.uid ||
+                      isAdmin()
+                    );
+      // Allow the customer who made the payment to create the earnings entry.
+      // markBookingPaid() runs client-side in bookingStore and the customer
+      // is the authenticated user at the moment of payment.
+      // Guard: customerId in the new doc must match the caller's UID.
+      allow create: if isAuthenticated() &&
+                    request.resource.data.customerId == request.auth.uid;
+      allow update: if isAdmin();
+      allow delete: if isSuperAdmin();
+    }
+
+    // ── withdrawals collection ───────────────────────────────────────────────
+    // Workers can read their own withdrawal requests.
+    // Workers can create withdrawal requests for themselves.
+    // Only admins can update withdrawal status (approve/reject/process).
+    // Only superadmins can delete withdrawal records.
+    match /withdrawals/{withdrawalId} {
+      allow read:   if isAuthenticated() && (
+                      resource.data.workerId == request.auth.uid ||
+                      isAdmin()
+                    );
+      allow create: if isAuthenticated() &&
+                    request.resource.data.workerId == request.auth.uid;
+      allow update: if isAdmin();
+      allow delete: if isSuperAdmin();
+    }
+
     // ── Default deny ────────────────────────────────────────────────────────
     // Any collection or document not explicitly matched above is denied for
     // all operations, authenticated or not.

@@ -23,11 +23,15 @@ function normalizeBooking(docSnap) {
     gstAmount:     d.gstAmount     ?? 0,
     jobRequestId:  d.jobRequestId  ?? null,
     quoteId:       d.quoteId       ?? null,
-    status:        d.status        ?? 'pending',
-    paymentStatus: d.paymentStatus ?? 'unpaid',
-    paymentRef:    d.paymentRef    ?? null,
-    createdAt:     ts(d.createdAt),
-    updatedAt:     ts(d.updatedAt),
+    status:          d.status          ?? 'pending',
+    paymentStatus:   d.paymentStatus   ?? 'unpaid',
+    paymentRef:      d.paymentRef      ?? null,
+    // Revealed after payment — phone numbers of both parties
+    workerPhone:     d.workerPhone     ?? null,
+    customerPhone:   d.customerPhone   ?? null,
+    paidAt:          ts(d.paidAt),
+    createdAt:       ts(d.createdAt),
+    updatedAt:       ts(d.updatedAt),
   };
 }
 
@@ -345,9 +349,13 @@ export const useBookingStore = create((set, get) => ({
     );
   },
 
-  // ── Cancel (customer) ─────────────────────────────────────────────────────
+  // ── Cancel (customer) — blocked after payment ────────────────────────────
 
   async cancelBooking(bookingId, booking) {
+    if (booking.paymentStatus === 'paid') {
+      throw new Error('This booking cannot be cancelled after payment has been made.');
+    }
+
     const { db }                        = await import('@/lib/firebase/config');
     const { doc, updateDoc, Timestamp } = await import('firebase/firestore');
 
@@ -365,15 +373,96 @@ export const useBookingStore = create((set, get) => ({
   },
 
   // ── Mark as paid ──────────────────────────────────────────────────────────
+  //
+  // After payment:
+  //  1. Booking status updated to 'accepted' (if pending) + paymentStatus = 'paid'
+  //  2. Phone numbers of both parties written into booking doc (revealed in UI)
+  //  3. Worker earnings entry created in workerEarnings collection
+  //  4. Notifications sent to both parties
 
   async markBookingPaid(bookingId, paymentRef) {
-    const { db }                        = await import('@/lib/firebase/config');
-    const { doc, updateDoc, Timestamp } = await import('firebase/firestore');
+    const { db } = await import('@/lib/firebase/config');
+    const {
+      doc, getDoc, updateDoc, addDoc, collection, Timestamp,
+    } = await import('firebase/firestore');
 
+    const now         = Timestamp.now();
+    const bookingSnap = await getDoc(doc(db, 'bookings', bookingId));
+    if (!bookingSnap.exists()) return;
+
+    const booking = bookingSnap.data();
+
+    // Fetch phone numbers from users and workers collections
+    let workerPhone   = null;
+    let customerPhone = null;
+
+    try {
+      const [workerSnap, customerSnap] = await Promise.all([
+        getDoc(doc(db, 'workers', booking.workerId)),
+        getDoc(doc(db, 'users',   booking.customerId)),
+      ]);
+      workerPhone   = workerSnap.exists()   ? (workerSnap.data().phone   ?? null) : null;
+      customerPhone = customerSnap.exists() ? (customerSnap.data().phone ?? null) : null;
+    } catch (err) {
+      console.warn('[bookingStore] markBookingPaid: failed to fetch phone numbers', err.message);
+    }
+
+    // Update booking — mark paid, reveal phone numbers
     await updateDoc(doc(db, 'bookings', bookingId), {
       paymentStatus: 'paid',
       paymentRef,
-      updatedAt:     Timestamp.now(),
+      status:        booking.status === 'pending' ? 'accepted' : booking.status,
+      workerPhone,
+      customerPhone,
+      paidAt:        now,
+      updatedAt:     now,
     });
+
+    // Create worker earnings entry
+    const basePrice   = booking.basePrice   ?? booking.priceQuoted ?? 0;
+    const platformFee = booking.platformFee ?? 0;
+    const gstAmount   = booking.gstAmount   ?? 0;
+    const totalPaid   = basePrice + platformFee + gstAmount;
+
+    try {
+      await addDoc(collection(db, 'workerEarnings'), {
+        workerId:    booking.workerId,
+        workerName:  booking.workerName,
+        bookingId,
+        customerId:  booking.customerId,
+        customerName: booking.customerName,
+        categoryName: booking.categoryName ?? '',
+        baseAmount:  basePrice,       // what worker receives
+        platformFee,
+        gstAmount,
+        totalPaid,
+        paymentRef,
+        status:      'available',     // available | pending_withdrawal | withdrawn
+        paidAt:      now,
+        createdAt:   now,
+      });
+    } catch (err) {
+      console.warn('[bookingStore] markBookingPaid: failed to create earnings entry', err.message);
+    }
+
+    // Notify both parties
+    try {
+      await Promise.all([
+        createNotification(
+          booking.workerId,
+          'booking_paid',
+          { customerName: booking.customerName, amount: basePrice },
+          bookingId,
+        ),
+        createNotification(
+          booking.customerId,
+          'booking_paid_customer',
+          { workerName: booking.workerName, workerPhone },
+          bookingId,
+        ),
+      ]);
+    } catch (err) {
+      console.warn('[bookingStore] markBookingPaid: notifications failed', err.message);
+    }
   },
 }));
