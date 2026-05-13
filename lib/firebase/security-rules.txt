@@ -142,10 +142,16 @@ service cloud.firestore {
                             || resource.data.workerId == request.auth.uid));
       allow create: if isAuthenticated()
                     && request.resource.data.customerId == request.auth.uid;
+      // Update allowed for both parties BUT they cannot directly write
+      // OTP-related fields (completionOtp, otpAttempts, otpStatus) —
+      // those are managed exclusively by the server API route.
       allow update: if isAdmin()
                     || (isAuthenticated()
                         && (resource.data.customerId == request.auth.uid
-                            || resource.data.workerId == request.auth.uid));
+                            || resource.data.workerId == request.auth.uid)
+                        && !('completionOtp' in request.resource.data.diff(resource.data).affectedKeys())
+                        && !('otpAttempts'   in request.resource.data.diff(resource.data).affectedKeys())
+                        && !('otpStatus'     in request.resource.data.diff(resource.data).affectedKeys()));
       allow delete: if isSuperAdmin();
     }
 
@@ -257,6 +263,8 @@ service cloud.firestore {
       // Guard: customerId in the new doc must match the caller's UID.
       allow create: if isAuthenticated() &&
                     request.resource.data.customerId == request.auth.uid;
+      // Only admins and the server API (Admin SDK) can update earnings.
+      // Workers cannot self-update their balance — prevents manipulation.
       allow update: if isAdmin();
       allow delete: if isSuperAdmin();
     }

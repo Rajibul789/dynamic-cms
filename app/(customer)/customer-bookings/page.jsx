@@ -325,6 +325,83 @@ export default function CustomerBookingsPage() {
                   </div>
                 )}
 
+                {/* OTP — shown after payment, for service completion */}
+                {booking.paymentStatus === 'paid' &&
+                 booking.completionOtp &&
+                 booking.status !== 'completed' && (
+                  <div className="flex items-start gap-3 px-4 py-4 bg-blue-50
+                                  border-2 border-blue-300 rounded-2xl">
+                    <div className="w-8 h-8 bg-blue-600 rounded-xl flex items-center
+                                    justify-center shrink-0">
+                      <svg className="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24"
+                           stroke="currentColor" strokeWidth={2}>
+                        <path strokeLinecap="round" strokeLinejoin="round"
+                          d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0
+                             002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0
+                             00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
+                      </svg>
+                    </div>
+                    <div className="flex-1">
+                      <p className="font-bold text-blue-900 text-sm">
+                        Your Service Completion OTP
+                      </p>
+                      <p className="text-5xl font-extrabold text-blue-700 tracking-[0.25em]
+                                    my-2 font-mono">
+                        {booking.completionOtp}
+                      </p>
+                      <p className="text-blue-700 text-xs leading-relaxed">
+                        Share this code with <strong>{booking.workerName}</strong>{' '}
+                        <strong>ONLY after the work is fully done</strong> to your
+                        satisfaction. The worker will enter this OTP to mark the job complete.
+                      </p>
+                      <p className="text-blue-500 text-xs mt-1.5 font-medium">
+                        ⚠ Do not share this OTP before the work is completed.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {/* OTP locked — admin dispute notice */}
+                {booking.paymentStatus === 'paid' &&
+                 booking.otpStatus === 'locked' &&
+                 booking.status !== 'completed' && (
+                  <div className="flex items-start gap-3 px-4 py-3.5 bg-orange-50
+                                  border border-orange-200 rounded-xl">
+                    <svg className="w-4 h-4 text-orange-500 shrink-0 mt-0.5" fill="none"
+                         viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round"
+                        d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71
+                           c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5
+                           -3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
+                    </svg>
+                    <div>
+                      <p className="text-orange-800 text-sm font-bold">
+                        OTP verification locked — requires admin resolution
+                      </p>
+                      <p className="text-orange-700 text-xs mt-0.5 leading-relaxed">
+                        The worker entered too many incorrect OTP attempts.
+                        An admin will manually review and complete this booking.
+                        Contact support if needed.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {/* OTP verified — booking completed */}
+                {booking.status === 'completed' && booking.otpVerified && (
+                  <div className="flex items-center gap-2 px-4 py-3 bg-green-50
+                                  border border-green-200 rounded-xl">
+                    <svg className="w-4 h-4 text-green-600 shrink-0" fill="none"
+                         viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                      <path strokeLinecap="round" strokeLinejoin="round"
+                        d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    <p className="text-green-700 text-sm font-semibold">
+                      OTP verified — job completed successfully.
+                    </p>
+                  </div>
+                )}
+
                 {/* Actions */}
                 <div className="flex gap-2 flex-wrap">
                   <Link

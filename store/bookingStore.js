@@ -30,6 +30,10 @@ function normalizeBooking(docSnap) {
     workerPhone:     d.workerPhone     ?? null,
     customerPhone:   d.customerPhone   ?? null,
     paidAt:          ts(d.paidAt),
+    completionOtp:   d.completionOtp   ?? null,   // 6-digit OTP — never sent to worker directly
+    otpVerified:     d.otpVerified     ?? false,  // true once worker enters correct OTP
+    otpStatus:       d.otpStatus       ?? 'pending', // pending | verified | locked | dispute
+    otpAttempts:     d.otpAttempts     ?? 0,
     createdAt:       ts(d.createdAt),
     updatedAt:       ts(d.updatedAt),
   };
@@ -265,11 +269,38 @@ export const useBookingStore = create((set, get) => ({
     return docRef.id;
   },
 
-  // ── Accept (worker) ───────────────────────────────────────────────────────
+  // ── Accept (worker) — blocked if worker has an active paid job ─────────────
+  //
+  // A worker can only have ONE active paid booking at a time.
+  // If they have an accepted+paid booking that is not yet OTP-completed,
+  // they cannot accept a new one.
 
   async acceptBooking(bookingId, booking) {
-    const { db }                        = await import('@/lib/firebase/config');
-    const { doc, updateDoc, Timestamp } = await import('firebase/firestore');
+    const { db } = await import('@/lib/firebase/config');
+    const {
+      doc, updateDoc, collection, query, where, getDocs, Timestamp,
+    } = await import('firebase/firestore');
+
+    // Check for active paid booking
+    const activeSnap = await getDocs(
+      query(
+        collection(db, 'bookings'),
+        where('workerId',      '==', booking.workerId),
+        where('paymentStatus', '==', 'paid'),
+        where('status',        '==', 'accepted'),
+      ),
+    );
+
+    const hasActiveJob = activeSnap.docs.some(
+      (d) => d.id !== bookingId && !d.data().otpVerified,
+    );
+
+    if (hasActiveJob) {
+      throw new Error(
+        'You have an active paid booking in progress. ' +
+        "Complete your current job using the customer's OTP before accepting a new one.",
+      );
+    }
 
     await updateDoc(doc(db, 'bookings', bookingId), {
       status:    'accepted',
@@ -349,6 +380,53 @@ export const useBookingStore = create((set, get) => ({
     );
   },
 
+  // ── Verify OTP and complete booking (worker) ─────────────────────────────
+  //
+  // Worker enters the OTP the customer received after payment.
+  // Only if OTP matches does the booking get marked completed.
+  // Unlocks the worker to accept new bookings.
+
+  // ── Verify OTP via secure server-side API ─────────────────────────────────
+  //
+  // The OTP is NEVER read client-side — verification runs through
+  // /api/bookings/verify-otp (Admin SDK). This prevents the worker from
+  // extracting completionOtp from the Firestore doc via browser tools.
+  // Rate-limited to MAX 5 attempts; locked thereafter.
+
+  async verifyOtpAndComplete(bookingId, booking, enteredOtp) {
+    if (!enteredOtp || !/^\d{6}$/.test(enteredOtp.toString().trim())) {
+      throw new Error('Please enter a valid 6-digit OTP.');
+    }
+
+    // Get current user's ID token to authenticate the API call
+    const { getAuth } = await import('firebase/auth');
+    const currentUser = getAuth().currentUser;
+    if (!currentUser) throw new Error('Session expired. Please log in again.');
+
+    const idToken = await currentUser.getIdToken();
+
+    const res = await fetch('/api/bookings/verify-otp', {
+      method:  'POST',
+      headers: {
+        'Content-Type':  'application/json',
+        'Authorization': `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({ bookingId, otp: enteredOtp.toString().trim() }),
+    });
+
+    const data = await res.json();
+
+    if (!res.ok) {
+      // Attach remaining attempts to error if present
+      const msg = data.message ?? 'Verification failed.';
+      const err = new Error(msg);
+      err.remaining = data.remaining ?? null;
+      throw err;
+    }
+
+    return data;
+  },
+
   // ── Cancel (customer) — blocked after payment ────────────────────────────
 
   async cancelBooking(bookingId, booking) {
@@ -407,13 +485,18 @@ export const useBookingStore = create((set, get) => ({
       console.warn('[bookingStore] markBookingPaid: failed to fetch phone numbers', err.message);
     }
 
-    // Update booking — mark paid, reveal phone numbers
+    // Generate 6-digit OTP for service completion verification
+    const completionOtp = String(Math.floor(100000 + Math.random() * 900000));
+
+    // Update booking — mark paid, reveal phone numbers, save OTP
     await updateDoc(doc(db, 'bookings', bookingId), {
       paymentStatus: 'paid',
       paymentRef,
       status:        booking.status === 'pending' ? 'accepted' : booking.status,
       workerPhone,
       customerPhone,
+      completionOtp,
+      otpVerified:   false,
       paidAt:        now,
       updatedAt:     now,
     });
@@ -437,7 +520,7 @@ export const useBookingStore = create((set, get) => ({
         gstAmount,
         totalPaid,
         paymentRef,
-        status:      'available',     // available | pending_withdrawal | withdrawn
+        status:      'locked',       // locked until OTP verified | available | pending_withdrawal | withdrawn
         paidAt:      now,
         createdAt:   now,
       });
@@ -455,9 +538,21 @@ export const useBookingStore = create((set, get) => ({
           bookingId,
         ),
         createNotification(
+          booking.workerId,
+          'booking_awaiting_otp',
+          { customerName: booking.customerName },
+          bookingId,
+        ),
+        createNotification(
           booking.customerId,
           'booking_paid_customer',
           { workerName: booking.workerName, workerPhone },
+          bookingId,
+        ),
+        createNotification(
+          booking.customerId,
+          'booking_otp',
+          { otp: completionOtp, workerName: booking.workerName },
           bookingId,
         ),
       ]);

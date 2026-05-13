@@ -120,6 +120,7 @@ export default function WorkerDashboardPage() {
     acceptBooking,
     rejectBooking,
     completeBooking,
+    verifyOtpAndComplete,
   }                                                 = useBookingStore();
   const toast = useToast((s) => s.show);
 
@@ -128,6 +129,9 @@ export default function WorkerDashboardPage() {
   const [toggling,     setToggling]     = useState(false);
   const [actionId,     setActionId]     = useState(null);
   const [chatCustomer, setChatCustomer] = useState(null);
+  const [otpInputs,    setOtpInputs]    = useState({});
+  const [otpErrors,    setOtpErrors]    = useState({});
+  const [otpVerifying, setOtpVerifying] = useState({});
   const [statusFilter, setStatusFilter] = useState('pending');
 
   useEffect(() => {
@@ -570,41 +574,126 @@ export default function WorkerDashboardPage() {
                     </div>
                   )}
 
-                  {booking.status === 'pending' && (
-                    <div className="flex gap-2">
-                      <button
-                        onClick={() => doAction(acceptBooking, booking.id, booking, true)}
-                        disabled={isActing}
-                        className="flex-1 py-2.5 bg-green-600 hover:bg-green-700 text-white
-                                   text-sm font-semibold rounded-xl transition-colors
-                                   disabled:opacity-50 flex items-center justify-center gap-2"
-                      >
-                        {isActing ? <LoadingSpinner size="xs" /> : (
-                          <><CheckIcon className="w-4 h-4" /> Accept</>
+                  {booking.status === 'pending' && (() => {
+                    const hasActivePaidJob = workerBookings.some(
+                      (b) => b.id !== booking.id &&
+                             b.paymentStatus === 'paid' &&
+                             b.status === 'accepted' &&
+                             !b.otpVerified,
+                    );
+                    return (
+                      <div className="space-y-2">
+                        {hasActivePaidJob && (
+                          <div className="px-3 py-2.5 bg-red-50 border border-red-200 rounded-xl">
+                            <p className="text-red-700 text-xs font-semibold">
+                              ⚠ You have an active paid job in progress.
+                            </p>
+                            <p className="text-red-600 text-xs mt-0.5">
+                              Complete your current job using the customer's OTP before accepting new orders.
+                            </p>
+                          </div>
                         )}
-                      </button>
-                      <button
-                        onClick={() => doAction(rejectBooking, booking.id, booking)}
-                        disabled={isActing}
-                        className="flex-1 py-2.5 border-2 border-red-200 text-red-600
-                                   text-sm font-semibold rounded-xl hover:bg-red-50
-                                   transition-colors disabled:opacity-50"
-                      >
-                        Decline
-                      </button>
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => doAction(acceptBooking, booking.id, booking, true)}
+                            disabled={isActing || hasActivePaidJob}
+                            className="flex-1 py-2.5 bg-green-600 hover:bg-green-700 text-white
+                                       text-sm font-semibold rounded-xl transition-colors
+                                       disabled:opacity-50 flex items-center justify-center gap-2"
+                          >
+                            {isActing ? <LoadingSpinner size="xs" /> : (
+                              <><CheckIcon className="w-4 h-4" /> Accept</>
+                            )}
+                          </button>
+                          <button
+                            onClick={() => doAction(rejectBooking, booking.id, booking)}
+                            disabled={isActing}
+                            className="flex-1 py-2.5 border-2 border-red-200 text-red-600
+                                       text-sm font-semibold rounded-xl hover:bg-red-50
+                                       transition-colors disabled:opacity-50"
+                          >
+                            Decline
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {booking.status === 'accepted' && booking.paymentStatus === 'paid' && booking.otpStatus !== 'locked' && (
+                    <div className="space-y-2">
+                      <p className="text-xs font-semibold text-gray-700">
+                        Enter Customer OTP to Complete Job
+                      </p>
+                      <p className="text-xs text-gray-400 leading-relaxed">
+                        Ask the customer for their 6-digit OTP after finishing the work.
+                      </p>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={6}
+                          placeholder="6-digit OTP"
+                          value={otpInputs[booking.id] ?? ''}
+                          onChange={(e) => {
+                            const val = e.target.value.replace(/\D/g, '').slice(0, 6);
+                            setOtpInputs((p) => ({ ...p, [booking.id]: val }));
+                            setOtpErrors((p) => ({ ...p, [booking.id]: '' }));
+                          }}
+                          className="flex-1 px-4 py-2.5 rounded-xl border-2 border-gray-200
+                                     text-gray-900 text-sm font-mono tracking-widest
+                                     focus:outline-none focus:border-blue-500 transition-colors
+                                     placeholder-gray-300"
+                        />
+                        <button
+                          onClick={async () => {
+                            const otp = (otpInputs[booking.id] ?? '').trim();
+                            if (otp.length !== 6) {
+                              setOtpErrors((p) => ({ ...p, [booking.id]: 'OTP must be 6 digits.' }));
+                              return;
+                            }
+                            setOtpVerifying((p) => ({ ...p, [booking.id]: true }));
+                            try {
+                              await verifyOtpAndComplete(booking.id, booking, otp);
+                              toast('Job completed successfully!', 'success');
+                              setOtpInputs((p) => ({ ...p, [booking.id]: '' }));
+                            } catch (err) {
+                              setOtpErrors((p) => ({ ...p, [booking.id]: err.message }));
+                              toast(err.message, 'error');
+                            } finally {
+                              setOtpVerifying((p) => ({ ...p, [booking.id]: false }));
+                            }
+                          }}
+                          disabled={otpVerifying[booking.id] || (otpInputs[booking.id] ?? '').length !== 6}
+                          className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white
+                                     text-sm font-semibold rounded-xl transition-colors
+                                     disabled:opacity-50 flex items-center gap-2 shrink-0"
+                        >
+                          {otpVerifying[booking.id]
+                            ? <LoadingSpinner size="xs" />
+                            : 'Verify & Complete'}
+                        </button>
+                      </div>
+                      {otpErrors[booking.id] && (
+                        <p className="text-red-500 text-xs font-medium">
+                          {otpErrors[booking.id]}
+                        </p>
+                      )}
                     </div>
                   )}
 
-                  {booking.status === 'accepted' && (
-                    <button
-                      onClick={() => doAction(completeBooking, booking.id, booking)}
-                      disabled={isActing}
-                      className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white
-                                 text-sm font-semibold rounded-xl transition-colors
-                                 disabled:opacity-50 flex items-center justify-center gap-2"
-                    >
-                      {isActing ? <LoadingSpinner size="xs" /> : 'Mark as Completed'}
-                    </button>
+                  {/* Locked state */}
+                  {booking.status === 'accepted' &&
+                   booking.paymentStatus === 'paid' &&
+                   booking.otpStatus === 'locked' && (
+                    <div className="px-4 py-3 bg-red-50 border-2 border-red-200 rounded-xl">
+                      <p className="font-bold text-red-800 text-sm">
+                        ⛔ OTP Locked
+                      </p>
+                      <p className="text-red-700 text-xs mt-0.5 leading-relaxed">
+                        Too many incorrect attempts. This booking is locked.
+                        Contact support for manual resolution.
+                      </p>
+                    </div>
                   )}
                 </div>
               );
