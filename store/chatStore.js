@@ -48,6 +48,8 @@ function normalizeChat(docSnap) {
     lastMessage:           d.lastMessage           ?? '',
     lastMessageAt:         ts(d.lastMessageAt),
     lastReadAt:            d.lastReadAt            ?? {},
+    typingAt:              d.typingAt              ?? {},   // { [uid]: ISO string }
+    bookingId:             d.bookingId             ?? null,
     createdAt:             ts(d.createdAt),
     updatedAt:             ts(d.updatedAt),
   };
@@ -184,12 +186,28 @@ export const useChatStore = create((set, get) => ({
         workerProfileImageUrl: peer.profileImageUrl ?? '',
         status:                'active',
         confirmedPrice:        null,
+        typingAt:              {},
         lastMessage:           text,
         lastMessageAt:         now,
         lastReadAt:            { [self.uid]: now },
         createdAt:             now,
         updatedAt:             now,
       });
+
+      // Chat request alert — notify the peer that a new chat has started
+      try {
+        const { createNotification } = await import('@/lib/notifications');
+        const recipientId   = isCustomer ? peer.uid : self.uid;
+        const senderName    = self.name;
+        await createNotification(
+          recipientId,
+          'chat_request',
+          { senderName, categoryName: peer.categoryName ?? '' },
+          chatId,
+        );
+      } catch (err) {
+        console.warn('[chatStore] chat request notification failed:', err.message);
+      }
     } else {
       await updateDoc(chatRef, {
         lastMessage:              text,
@@ -322,6 +340,25 @@ export const useChatStore = create((set, get) => ({
       });
     } catch {
       // Non-blocking — never crash for read tracking
+    }
+  },
+
+  // ── Typing indicator ─────────────────────────────────────────────────────
+  //
+  // Called with isTyping=true on input change (debounced).
+  // Called with isTyping=false on send or after 3s of inactivity.
+  // Stores the timestamp so stale typing states (>5s old) are ignored in UI.
+
+  async setTyping(chatId, userId, isTyping) {
+    try {
+      const { db }                        = await import('@/lib/firebase/config');
+      const { doc, updateDoc, Timestamp } = await import('firebase/firestore');
+      await updateDoc(doc(db, 'chats', chatId), {
+        [`typingAt.${userId}`]: isTyping ? Timestamp.now() : null,
+        // Don't update updatedAt — typing doesn't count as a real update
+      });
+    } catch {
+      // Non-blocking
     }
   },
 

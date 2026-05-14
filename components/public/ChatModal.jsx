@@ -204,7 +204,7 @@ export default function ChatModal({ peer, onClose }) {
   const {
     activeChatId, activeChat, messages, msgsLoading,
     openChat, closeChat, sendMessage, proposePrice,
-    acceptPrice, confirmFinalPrice, markChatBooked,
+    acceptPrice, confirmFinalPrice, markChatBooked, setTyping,
   }                 = useChatStore();
   const toast       = useToast((s) => s.show);
 
@@ -217,8 +217,9 @@ export default function ChatModal({ peer, onClose }) {
   const [showWorkerWarning,  setShowWorkerWarning] = useState(false);
   const [confirming,         setConfirming]        = useState(false);
 
-  const msgsEndRef = useRef(null);
-  const textRef    = useRef(null);
+  const msgsEndRef       = useRef(null);
+  const textRef          = useRef(null);
+  const typingTimeoutRef = useRef(null);
 
   const isWorker   = user?.role === 'worker';
   const isCustomer = user?.role === 'customer';
@@ -264,6 +265,28 @@ export default function ChatModal({ peer, onClose }) {
       }
     : null;
 
+  // Typing indicator — peer is typing if their typingAt timestamp is <5s old
+  const peerTypingTs  = activeChat?.typingAt?.[peerObj?.uid];
+  const isPeerTyping  = peerTypingTs
+    ? (Date.now() - new Date(peerTypingTs?.toDate?.() ?? peerTypingTs).getTime()) < 5000
+    : false;
+
+  // Seen status — find index of last message seen by peer
+  // A message is "seen" if peer's lastReadAt timestamp is after the message's createdAt
+  const peerLastReadTs   = activeChat?.lastReadAt?.[peerObj?.uid];
+  const lastSeenByPeerIdx = peerLastReadTs
+    ? (() => {
+        let idx = -1;
+        messages.forEach((m, i) => {
+          if (m.senderId === user?.uid && m.createdAt &&
+              new Date(peerLastReadTs) >= new Date(m.createdAt)) {
+            idx = i;
+          }
+        });
+        return idx;
+      })()
+    : -1;
+
   // ── Send message ──────────────────────────────────────────────────────────
 
   async function handleSend() {
@@ -279,6 +302,9 @@ export default function ChatModal({ peer, onClose }) {
 
     setPIIWarning('');
     setSending(true);
+    // Clear typing state immediately on send
+    clearTimeout(typingTimeoutRef.current);
+    if (chatId) setTyping(chatId, user.uid, false);
     try {
       await sendMessage({ chatId, self, peer: peerObj, text: trimmed, type: 'text' });
       setText('');
@@ -465,8 +491,22 @@ export default function ChatModal({ peer, onClose }) {
                 </p>
               </div>
             ) : (
-              messages.map((msg) => (
-                <Bubble key={msg.id} msg={msg} isSelf={msg.senderId === user.uid} />
+              messages.map((msg, idx) => (
+                <div key={msg.id}>
+                  <Bubble msg={msg} isSelf={msg.senderId === user.uid} />
+                  {idx === lastSeenByPeerIdx && msg.senderId === user.uid && (
+                    <div className="flex justify-end mb-1">
+                      <span className="text-[10px] text-gray-400 pr-1 flex items-center gap-1">
+                        <svg className="w-3 h-3 text-blue-400" fill="none" viewBox="0 0 24 24"
+                             stroke="currentColor" strokeWidth={2.5}>
+                          <path strokeLinecap="round" strokeLinejoin="round"
+                            d="M4.5 12.75l6 6 9-13.5" />
+                        </svg>
+                        Seen
+                      </span>
+                    </div>
+                  )}
+                </div>
               ))
             )}
 
@@ -616,6 +656,25 @@ export default function ChatModal({ peer, onClose }) {
               </div>
             )}
 
+            {/* Typing indicator */}
+            {isPeerTyping && (
+              <div className="flex justify-start mb-2">
+                <div className="flex items-center gap-2 bg-white border border-gray-100
+                                shadow-sm rounded-2xl rounded-bl-sm px-4 py-3">
+                  <span className="text-xs text-gray-400">{peer.name} is typing</span>
+                  <span className="flex gap-1">
+                    {[0, 1, 2].map((i) => (
+                      <span
+                        key={i}
+                        className="w-1.5 h-1.5 rounded-full bg-gray-400 animate-bounce"
+                        style={{ animationDelay: `${i * 0.15}s` }}
+                      />
+                    ))}
+                  </span>
+                </div>
+              </div>
+            )}
+
             <div ref={msgsEndRef} />
           </div>
 
@@ -683,7 +742,18 @@ export default function ChatModal({ peer, onClose }) {
               <textarea
                 ref={textRef}
                 value={text}
-                onChange={(e) => { setText(e.target.value); setPIIWarning(''); }}
+                onChange={(e) => {
+                setText(e.target.value);
+                setPIIWarning('');
+                // Typing indicator — debounce clear to 3s after last keystroke
+                if (chatId && user?.uid) {
+                  setTyping(chatId, user.uid, true);
+                  clearTimeout(typingTimeoutRef.current);
+                  typingTimeoutRef.current = setTimeout(() => {
+                    setTyping(chatId, user.uid, false);
+                  }, 3000);
+                }
+              }}
                 onKeyDown={handleKeyDown}
                 placeholder={
                   isBooked
