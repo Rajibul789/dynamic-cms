@@ -121,6 +121,7 @@ export default function WorkerDashboardPage() {
     rejectBooking,
     completeBooking,
     verifyOtpAndComplete,
+    cancelBooking,
   }                                                 = useBookingStore();
   const toast = useToast((s) => s.show);
 
@@ -679,6 +680,25 @@ export default function WorkerDashboardPage() {
                         </p>
                       )}
                     </div>
+                  )}
+
+                  {/* Worker cancel — allowed when accepted but NOT yet readyForPayment */}
+                  {booking.status === 'accepted' &&
+                   booking.paymentStatus !== 'paid' &&
+                   !booking.readyForPayment && (
+                    <button
+                      onClick={() => doAction(
+                        (id, b) => cancelBooking(id, b, 'worker'),
+                        booking.id,
+                        booking,
+                      )}
+                      disabled={isActing}
+                      className="w-full py-2.5 border-2 border-red-200 text-red-600
+                                 text-sm font-semibold rounded-xl hover:bg-red-50
+                                 transition-colors disabled:opacity-50"
+                    >
+                      Cancel Booking
+                    </button>
                   )}
 
                   {/* Locked state */}

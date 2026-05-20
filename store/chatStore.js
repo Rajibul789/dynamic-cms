@@ -165,19 +165,26 @@ export const useChatStore = create((set, get) => ({
   }) {
     const { db } = await import('@/lib/firebase/config');
     const {
-      doc, getDoc, setDoc, addDoc, updateDoc,
-      collection, Timestamp,
+      doc, getDoc, setDoc, addDoc, writeBatch, updateDoc,
+      collection, serverTimestamp, Timestamp,
     } = await import('firebase/firestore');
 
     const now     = Timestamp.now();
     const chatRef = doc(db, 'chats', chatId);
     const snap    = await getDoc(chatRef);
-
+    const isNew   = !snap.exists();
     const isCustomer = self.role === 'customer';
 
-    if (!snap.exists()) {
-      // Create chat document on first message
-      await setDoc(chatRef, {
+    // Build the message doc ref upfront
+    const msgRef  = doc(collection(db, 'chats', chatId, 'messages'));
+
+    if (isNew) {
+      // Use a batch to create chat doc + first message atomically.
+      // This prevents the race condition where the message write fires
+      // before the chat doc is committed, causing permission errors.
+      const batch = writeBatch(db);
+
+      batch.set(chatRef, {
         customerId:            isCustomer ? self.uid : peer.uid,
         workerId:              isCustomer ? peer.uid : self.uid,
         customerName:          isCustomer ? self.name : peer.name,
@@ -186,6 +193,9 @@ export const useChatStore = create((set, get) => ({
         workerProfileImageUrl: peer.profileImageUrl ?? '',
         status:                'active',
         confirmedPrice:        null,
+        customerConfirmed:     false,
+        workerConfirmed:       false,
+        readyForPayment:       false,
         typingAt:              {},
         lastMessage:           text,
         lastMessageAt:         now,
@@ -194,40 +204,56 @@ export const useChatStore = create((set, get) => ({
         updatedAt:             now,
       });
 
-      // Chat request alert — notify the peer that a new chat has started
+      batch.set(msgRef, {
+        senderId:      self.uid,
+        senderName:    self.name,
+        senderRole:    self.role,
+        text,
+        type,
+        proposedPrice: proposedPrice ?? null,
+        isRead:        false,
+        createdAt:     now,
+      });
+
+      await batch.commit();
+
+      // Chat request alert (non-blocking)
       try {
         const { createNotification } = await import('@/lib/notifications');
-        const recipientId   = isCustomer ? peer.uid : self.uid;
-        const senderName    = self.name;
+        const recipientId = isCustomer ? peer.uid : self.uid;
         await createNotification(
           recipientId,
           'chat_request',
-          { senderName, categoryName: peer.categoryName ?? '' },
+          { senderName: self.name, categoryName: peer.categoryName ?? '' },
           chatId,
         );
       } catch (err) {
-        console.warn('[chatStore] chat request notification failed:', err.message);
+        console.warn('[chatStore] chat request notification:', err.message);
       }
     } else {
-      await updateDoc(chatRef, {
-        lastMessage:              text,
-        lastMessageAt:            now,
-        updatedAt:                now,
+      // Chat already exists — write message + update chat doc in batch
+      const batch = writeBatch(db);
+
+      batch.update(chatRef, {
+        lastMessage:                text,
+        lastMessageAt:              now,
+        updatedAt:                  now,
         [`lastReadAt.${self.uid}`]: now,
       });
-    }
 
-    // Write the message
-    await addDoc(collection(db, 'chats', chatId, 'messages'), {
-      senderId:      self.uid,
-      senderName:    self.name,
-      senderRole:    self.role,
-      text,
-      type,
-      proposedPrice: proposedPrice ?? null,
-      isRead:        false,
-      createdAt:     now,
-    });
+      batch.set(msgRef, {
+        senderId:      self.uid,
+        senderName:    self.name,
+        senderRole:    self.role,
+        text,
+        type,
+        proposedPrice: proposedPrice ?? null,
+        isRead:        false,
+        createdAt:     now,
+      });
+
+      await batch.commit();
+    }
   },
 
   // ── Worker: propose a price ───────────────────────────────────────────────

@@ -247,7 +247,9 @@ export default function CustomerBookingsPage() {
         <div className="space-y-4">
           {filtered.map((booking) => {
             const statusInfo = STATUS_STYLES[booking.status] ?? STATUS_STYLES.pending;
-            const canCancel  = booking.status === 'pending' && booking.paymentStatus !== 'paid';
+            const canCancel  = (booking.status === 'pending' || booking.status === 'accepted') &&
+                             booking.paymentStatus !== 'paid' &&
+                             !booking.readyForPayment;
             const canReview  = booking.status === 'completed';
 
             return (

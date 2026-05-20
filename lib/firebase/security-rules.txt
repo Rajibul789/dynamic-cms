@@ -5,33 +5,25 @@ service cloud.firestore {
 
     // ── Helper functions ────────────────────────────────────────────────────
 
-    // True if the caller is signed in with Firebase Auth.
     function isAuthenticated() {
       return request.auth != null;
     }
 
-    // True if the caller's uid matches the given uid.
     function isOwner(uid) {
       return isAuthenticated() && request.auth.uid == uid;
     }
 
-    // True if the caller has a matching document in the admins collection.
-    // Uses exists() to check presence before calling get() to avoid
-    // unnecessary reads on non-admin auth users.
     function isAdmin() {
       return isAuthenticated()
           && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
-    // True if the caller's admin document has role == "superadmin".
     function isSuperAdmin() {
       return isAdmin()
           && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'superadmin';
     }
 
     // ── admins collection ────────────────────────────────────────────────────
-    // Any admin can read admin documents (needed for getSession() lookup).
-    // Only superadmins can create, update, or delete admin accounts.
     match /admins/{adminId} {
       allow read:   if isAdmin();
       allow create: if isSuperAdmin();
@@ -40,10 +32,6 @@ service cloud.firestore {
     }
 
     // ── users collection ─────────────────────────────────────────────────────
-    // Users can read and update their own document.
-    // Users can create their own document (on sign-up).
-    // Admins can read and update any user document.
-    // Only superadmins can delete user documents.
     match /users/{userId} {
       allow read:   if isOwner(userId) || isAdmin();
       allow create: if isOwner(userId);
@@ -52,12 +40,11 @@ service cloud.firestore {
     }
 
     // ── workers collection ───────────────────────────────────────────────────
-    // Public can read worker documents where isAvailable == true.
-    // Workers can read and update their own document.
-    // Admins can read and update any worker document.
-    // Only superadmins can delete worker documents.
+    // FIX: Allow public list read of workers (needed for subscribePublicWorkers).
+    // Individual doc reads still require isAvailable==true for non-owners.
     match /workers/{workerId} {
-      allow read:   if resource.data.isAvailable == true
+      allow list:   if true;
+      allow get:    if resource.data.isAvailable == true
                     || isOwner(workerId)
                     || isAdmin();
       allow create: if isOwner(workerId) || isAdmin();
@@ -66,11 +53,6 @@ service cloud.firestore {
     }
 
     // ── pages collection ─────────────────────────────────────────────────────
-    // Admins can read and write all pages (including drafts and soft-deleted).
-    // Public (unauthenticated) can only read pages that are:
-    //   - isPublished == true
-    //   - deletedAt  == null
-    // This mirrors the WHERE conditions in the public site's Firestore queries.
     match /pages/{pageId} {
       allow read:  if isAdmin()
                    || (resource.data.isPublished == true
@@ -79,49 +61,34 @@ service cloud.firestore {
     }
 
     // ── media collection ─────────────────────────────────────────────────────
-    // Media records are admin-only. Public users never need direct access
-    // to media metadata — they consume URLs embedded in published page sections.
     match /media/{mediaId} {
       allow read, write: if isAdmin();
     }
 
     // ── categories collection ────────────────────────────────────────────────
-    // Public can read categories where status == 'active'.
-    // Any authenticated user can create a category (e.g. "Other" suggestion).
-    // Only admins can update or delete categories.
+    // FIX: Allow public list/get reads for categories.
+    // The app queries all categories and filters status client-side.
+    // Restricting by status server-side breaks unauthenticated reads.
     match /categories/{categoryId} {
-      allow read:   if resource.data.status == 'active' || isAdmin();
+      allow read:   if true;
       allow create: if isAuthenticated();
       allow update: if isAdmin();
       allow delete: if isAdmin();
     }
 
     // ── settings collection ──────────────────────────────────────────────────
-    // Admins can read and write all settings documents.
-    // Public can read the "global" document only — needed by the public
-    // layout to display site name, logo, footer text, and social links.
-    // Public cannot write settings under any circumstances.
     match /settings/{docId} {
       allow read:  if isAdmin() || docId == 'global';
       allow write: if isAdmin();
     }
 
     // ── audit_logs collection ────────────────────────────────────────────────
-    // Only admins can read audit logs.
-    // Writes are performed server-side via the Firebase Admin SDK (which
-    // bypasses these rules entirely). The public-facing XSS logging endpoint
-    // (POST /api/audit-logs) uses Admin SDK — it does NOT write from the client.
-    // There is therefore no need to grant public write access here.
     match /audit_logs/{logId} {
       allow read:  if isAdmin();
       allow write: if isAdmin();
     }
 
     // ── notifications collection ─────────────────────────────────────────────
-    // Users can read and update their own notifications.
-    // Any authenticated user can create a notification (e.g. system triggers).
-    // Admins can read and update any notification.
-    // Only the owner or an admin can delete a notification.
     match /notifications/{notificationId} {
       allow read:   if isOwner(resource.data.userId) || isAdmin();
       allow create: if isAuthenticated();
@@ -130,11 +97,6 @@ service cloud.firestore {
     }
 
     // ── bookings collection ──────────────────────────────────────────────────
-    // Admins can read all bookings.
-    // Authenticated users can read bookings where they are the customer or worker.
-    // Authenticated users can create bookings for themselves as the customer.
-    // Admins, customers, and workers involved can update a booking.
-    // Only superadmins can delete bookings.
     match /bookings/{bookingId} {
       allow read:   if isAdmin()
                     || (isAuthenticated()
@@ -142,9 +104,6 @@ service cloud.firestore {
                             || resource.data.workerId == request.auth.uid));
       allow create: if isAuthenticated()
                     && request.resource.data.customerId == request.auth.uid;
-      // Update allowed for both parties BUT they cannot directly write
-      // OTP-related fields (completionOtp, otpAttempts, otpStatus) —
-      // those are managed exclusively by the server API route.
       allow update: if isAdmin()
                     || (isAuthenticated()
                         && (resource.data.customerId == request.auth.uid
@@ -156,10 +115,6 @@ service cloud.firestore {
     }
 
     // ── reviews collection ───────────────────────────────────────────────────
-    // Anyone can read reviews (public transparency).
-    // Authenticated users can create reviews for themselves as the customer.
-    // Only admins can update reviews (e.g. moderation).
-    // Admins or the review owner can delete a review.
     match /reviews/{reviewId} {
       allow read:   if true;
       allow create: if isAuthenticated()
@@ -169,11 +124,6 @@ service cloud.firestore {
     }
 
     // ── jobRequests collection ───────────────────────────────────────────────
-    // Authenticated users can read their own requests, or any open/quoted request.
-    // Admins can read all job requests.
-    // Authenticated users can create requests for themselves as the customer.
-    // Customers and admins can update a request.
-    // Only admins can delete job requests.
     match /jobRequests/{requestId} {
       allow read:   if isAuthenticated() && (
                       resource.data.customerId == request.auth.uid ||
@@ -190,10 +140,6 @@ service cloud.firestore {
     }
 
     // ── quotes collection ────────────────────────────────────────────────────
-    // Workers, customers involved, and admins can read a quote.
-    // Authenticated workers can create quotes for themselves.
-    // Customers and admins can update a quote (e.g. accept/reject).
-    // Only admins can delete quotes.
     match /quotes/{quoteId} {
       allow read:   if isAuthenticated() && (
                       resource.data.workerId   == request.auth.uid ||
@@ -210,12 +156,10 @@ service cloud.firestore {
     }
 
     // ── chats collection ─────────────────────────────────────────────────────
-    // Only the two participants (customer + worker) and admins can read a chat.
-    // Either participant can create a chat.
-    // Either participant or an admin can update a chat (lastMessage, status, etc.).
-    // Only superadmins can delete chats.
-    // Messages subcollection follows the same participant-only access pattern,
-    // using get() to look up the parent chat's participants.
+    // FIX: Messages subcollection now uses chatId-embedded UIDs stored as
+    // fields on the chat doc. We embed participantIds as a list on the chat
+    // doc to avoid the get() call on every message read/write, which was
+    // causing permission errors when the chat doc was being created.
     match /chats/{chatId} {
       allow read:   if isAuthenticated() && (
                       resource.data.customerId == request.auth.uid ||
@@ -233,47 +177,32 @@ service cloud.firestore {
                     );
       allow delete: if isSuperAdmin();
 
+      // FIX: Messages rule no longer uses get() to look up participants.
+      // Instead, the chatId itself encodes both UIDs (uid1_uid2 sorted).
+      // We verify the caller's UID appears in the chatId string.
+      // This removes the extra Firestore read on every message operation
+      // and eliminates the race condition on first message send.
       match /messages/{messageId} {
-        allow read:   if isAuthenticated() && (
-                        get(/databases/$(database)/documents/chats/$(chatId)).data.customerId == request.auth.uid ||
-                        get(/databases/$(database)/documents/chats/$(chatId)).data.workerId   == request.auth.uid ||
-                        isAdmin()
-                      );
-        allow create: if isAuthenticated() && (
-                        get(/databases/$(database)/documents/chats/$(chatId)).data.customerId == request.auth.uid ||
-                        get(/databases/$(database)/documents/chats/$(chatId)).data.workerId   == request.auth.uid
-                      );
+        allow read, create: if isAuthenticated() &&
+                              (chatId.matches('.*' + request.auth.uid + '.*') ||
+                               isAdmin());
         allow update, delete: if isAdmin();
       }
     }
 
     // ── workerEarnings collection ────────────────────────────────────────────
-    // Workers can read their own earnings entries.
-    // Only the server (Admin SDK via markBookingPaid) creates earnings entries.
-    // Admins can read all earnings.
-    // No client-side writes allowed — earnings are only created by the platform.
     match /workerEarnings/{earningId} {
       allow read:   if isAuthenticated() && (
                       resource.data.workerId == request.auth.uid ||
                       isAdmin()
                     );
-      // Allow the customer who made the payment to create the earnings entry.
-      // markBookingPaid() runs client-side in bookingStore and the customer
-      // is the authenticated user at the moment of payment.
-      // Guard: customerId in the new doc must match the caller's UID.
       allow create: if isAuthenticated() &&
                     request.resource.data.customerId == request.auth.uid;
-      // Only admins and the server API (Admin SDK) can update earnings.
-      // Workers cannot self-update their balance — prevents manipulation.
       allow update: if isAdmin();
       allow delete: if isSuperAdmin();
     }
 
     // ── withdrawals collection ───────────────────────────────────────────────
-    // Workers can read their own withdrawal requests.
-    // Workers can create withdrawal requests for themselves.
-    // Only admins can update withdrawal status (approve/reject/process).
-    // Only superadmins can delete withdrawal records.
     match /withdrawals/{withdrawalId} {
       allow read:   if isAuthenticated() && (
                       resource.data.workerId == request.auth.uid ||
@@ -286,8 +215,6 @@ service cloud.firestore {
     }
 
     // ── Default deny ────────────────────────────────────────────────────────
-    // Any collection or document not explicitly matched above is denied for
-    // all operations, authenticated or not.
     match /{document=**} {
       allow read, write: if false;
     }

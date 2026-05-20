@@ -25,6 +25,8 @@ function normalizeBooking(docSnap) {
     quoteId:       d.quoteId       ?? null,
     status:          d.status          ?? 'pending',
     paymentStatus:   d.paymentStatus   ?? 'unpaid',
+    readyForPayment: d.readyForPayment ?? false,
+    cancelledBy:     d.cancelledBy     ?? null,
     paymentRef:      d.paymentRef      ?? null,
     // Revealed after payment — phone numbers of both parties
     workerPhone:     d.workerPhone     ?? null,
@@ -427,27 +429,43 @@ export const useBookingStore = create((set, get) => ({
     return data;
   },
 
-  // ── Cancel (customer) — blocked after payment ────────────────────────────
+  // ── Cancel booking ────────────────────────────────────────────────────────
+  //
+  // Rules:
+  //   BEFORE final price confirmed by BOTH parties → either side can cancel
+  //   AFTER both confirmations (readyForPayment) → cannot cancel
+  //   AFTER payment → permanently locked
+  //
+  // cancelledBy: 'customer' | 'worker'
 
-  async cancelBooking(bookingId, booking) {
+  async cancelBooking(bookingId, booking, cancelledBy = 'customer') {
     if (booking.paymentStatus === 'paid') {
       throw new Error('This booking cannot be cancelled after payment has been made.');
+    }
+
+    // Block if both sides have already confirmed the final price
+    if (booking.readyForPayment) {
+      throw new Error(
+        'Both parties have confirmed the final price. Cancellation is no longer allowed. ' +
+        'The customer must proceed to payment or contact support.',
+      );
     }
 
     const { db }                        = await import('@/lib/firebase/config');
     const { doc, updateDoc, Timestamp } = await import('firebase/firestore');
 
     await updateDoc(doc(db, 'bookings', bookingId), {
-      status:    'cancelled',
-      updatedAt: Timestamp.now(),
+      status:      'cancelled',
+      cancelledBy,
+      updatedAt:   Timestamp.now(),
     });
 
-    await createNotification(
-      booking.workerId,
-      'booking_cancelled',
-      { categoryName: booking.categoryName, cancelledByWorker: false },
-      bookingId,
-    );
+    const notifyUid  = cancelledBy === 'customer' ? booking.workerId  : booking.customerId;
+    const notifyData = cancelledBy === 'customer'
+      ? { categoryName: booking.categoryName, cancelledByWorker: false }
+      : { workerName: booking.workerName, categoryName: booking.categoryName, cancelledByWorker: true };
+
+    await createNotification(notifyUid, 'booking_cancelled', notifyData, bookingId);
   },
 
   // ── Mark as paid ──────────────────────────────────────────────────────────
