@@ -8,6 +8,7 @@ import { useBookingStore }              from '@/store/bookingStore';
 import NotificationBell                 from '@/components/public/NotificationBell';
 import ChatModal                         from '@/components/public/ChatModal';
 import LoadingSpinner                   from '@/components/shared/LoadingSpinner';
+import { useEarningsStore }              from '@/store/earningsStore';
 import { useToast }                     from '@/components/shared/Toast';
 import { formatPrice }                  from '@/lib/pricing';
 import {
@@ -135,13 +136,25 @@ export default function WorkerDashboardPage() {
   const [otpVerifying, setOtpVerifying] = useState({});
   const [statusFilter, setStatusFilter] = useState('pending');
 
+  const earningsStore        = useEarningsStore();
+  const earningsList         = earningsStore.earningsList;
+  const subscribeEarnings    = earningsStore.subscribeEarnings.bind(earningsStore);
+  const unsubscribeEarnings  = earningsStore.unsubscribeEarnings.bind(earningsStore);
+  const getMonthlyHistory    = earningsStore.getMonthlyHistory.bind(earningsStore);
+  const availableBalance     = earningsStore.availableBalance;
+  const pendingWithdrawal    = earningsStore.pendingWithdrawal;
+  const completedWithdrawals = earningsStore.completedWithdrawals;
+  const lockedBalance        = earningsStore.lockedBalance;
+  const totalEarnings        = earningsStore.totalEarnings;
+
   useEffect(() => {
     if (!user?.uid) return;
     getWorkerProfile(user.uid)
       .then((p) => { setProfile(p); setLoading(false); })
       .catch(() => setLoading(false));
     subscribeWorkerBookings(user.uid);
-    return () => unsubscribeWorkerBookings();
+    subscribeEarnings(user.uid);
+    return () => { unsubscribeWorkerBookings(); unsubscribeEarnings(); };
   }, [user?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function handleAvailability() {
@@ -190,35 +203,10 @@ export default function WorkerDashboardPage() {
   );
   const completedCount = completedJobs.length;
 
-  const paidEarnings = useMemo(
-    () => workerBookings
-      .filter((b) => b.status === 'completed' && b.paymentStatus === 'paid')
-      .reduce((sum, b) => sum + (b.basePrice ?? b.priceQuoted ?? 0), 0),
-    [workerBookings],
-  );
-
-  // Earnings by month for history chart (last 6 months)
-  const earningsHistory = useMemo(() => {
-    const map = new Map();
-    workerBookings
-      .filter((b) => b.status === 'completed' && b.paymentStatus === 'paid')
-      .forEach((b) => {
-        if (!b.updatedAt) return;
-        const d     = new Date(b.updatedAt);
-        const key   = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-        const label = d.toLocaleDateString('en-IN', { month: 'short', year: '2-digit' });
-        map.set(key, {
-          label,
-          amount: (map.get(key)?.amount ?? 0) + (b.basePrice ?? b.priceQuoted ?? 0),
-          count:  (map.get(key)?.count  ?? 0) + 1,
-        });
-      });
-
-    return [...map.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .slice(-6)
-      .map(([, v]) => v);
-  }, [workerBookings]);
+  // Earnings from workerEarnings collection via earningsStore (real-time)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const earningsHistory = useMemo(() => getMonthlyHistory(6), [earningsList]);
+  const paidEarnings    = totalEarnings;
 
   const filteredBookings = statusFilter === 'all'
     ? workerBookings
@@ -229,7 +217,6 @@ export default function WorkerDashboardPage() {
   const verifyPct        = Math.min(100, (ordersCompleted / AUTO_VERIFY_AT) * 100);
   const ordersRemaining  = Math.max(0, AUTO_VERIFY_AT - ordersCompleted);
 
-  const maxEarning = Math.max(...earningsHistory.map((e) => e.amount), 1);
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">
@@ -779,20 +766,66 @@ export default function WorkerDashboardPage() {
         )}
       </div>
 
-      {/* ── Earnings History (Part 6) ──────────────────────────────────── */}
+      {/* ── Part 7: Earnings System ──────────────────────────────────────── */}
+
+      {/* Balance cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        {[
+          { label: 'Available Balance', value: availableBalance,     color: 'emerald', hint: 'Ready to withdraw' },
+          { label: 'Pending Withdrawal', value: pendingWithdrawal,   color: 'amber',  hint: 'Being processed'   },
+          { label: 'Total Earned',       value: totalEarnings,       color: 'blue',   hint: 'All completed jobs' },
+          { label: 'Total Withdrawn',    value: completedWithdrawals, color: 'gray',  hint: 'Paid out to you'   },
+        ].map(({ label, value, color, hint }) => {
+          const colorMap = {
+            emerald: 'bg-emerald-50 border-emerald-200 text-emerald-700 font-bold',
+            amber:   'bg-amber-50  border-amber-200  text-amber-700  font-bold',
+            blue:    'bg-blue-50   border-blue-200   text-blue-700   font-bold',
+            gray:    'bg-gray-50   border-gray-200   text-gray-700   font-bold',
+          };
+          return (
+            <div key={label}
+                 className={`rounded-2xl border p-4 ${colorMap[color].split(' ').slice(0,2).join(' ')}`}>
+              <p className="text-xs font-semibold text-gray-500 mb-1">{label}</p>
+              <p className={`text-xl font-extrabold ${colorMap[color].split(' ').slice(2).join(' ')}`}>
+                {formatPrice(value)}
+              </p>
+              <p className="text-gray-400 text-xs mt-0.5">{hint}</p>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Locked balance notice */}
+      {lockedBalance > 0 && (
+        <div className="flex items-center gap-3 px-4 py-3 bg-gray-50 border border-gray-200 rounded-2xl">
+          <svg className="w-4 h-4 text-gray-400 shrink-0" fill="none" viewBox="0 0 24 24"
+               stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round"
+              d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25
+                 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0
+                 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
+          </svg>
+          <p className="text-gray-600 text-sm">
+            <strong>{formatPrice(lockedBalance)}</strong> is locked pending OTP verification of active jobs.
+            Complete those jobs to unlock these earnings.
+          </p>
+        </div>
+      )}
+
+      {/* Earnings history */}
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
         <div className="flex items-center justify-between mb-6">
           <div>
             <h2 className="font-bold text-gray-900">Earnings History</h2>
             <p className="text-gray-400 text-xs mt-0.5">
-              Paid earnings from completed jobs (last 6 months)
+              Monthly breakdown — last 6 months
             </p>
           </div>
           <div className="text-right">
             <p className="text-2xl font-extrabold text-gray-900">
               {formatPrice(paidEarnings)}
             </p>
-            <p className="text-gray-400 text-xs">total paid</p>
+            <p className="text-gray-400 text-xs">lifetime earned</p>
           </div>
         </div>
 
@@ -800,13 +833,15 @@ export default function WorkerDashboardPage() {
           <div className="py-8 text-center">
             <PaymentIcon className="w-10 h-10 text-gray-200 mx-auto mb-3" />
             <p className="text-gray-400 text-sm">
-              No paid earnings yet. Complete jobs and receive payment to see history.
+              No earnings yet. Complete jobs via OTP to see history here.
             </p>
           </div>
         ) : (
           <div className="space-y-3">
-            {earningsHistory.map(({ label, amount, count }) => {
-              const pct = Math.round((amount / maxEarning) * 100);
+            {(() => {
+              const maxE = Math.max(...earningsHistory.map((e) => e.amount), 1);
+              return earningsHistory.map(({ label, amount, count }) => {
+              const pct  = Math.round((amount / maxE) * 100);
               return (
                 <div key={label}>
                   <div className="flex items-center justify-between mb-1">
@@ -822,13 +857,61 @@ export default function WorkerDashboardPage() {
                   </div>
                   <div className="h-2.5 bg-gray-100 rounded-full overflow-hidden">
                     <div
-                      className="h-full bg-blue-500 rounded-full transition-all duration-700"
+                      className="h-full bg-emerald-500 rounded-full transition-all duration-700"
                       style={{ width: `${pct}%` }}
                     />
                   </div>
                 </div>
               );
-            })}
+            });
+          })()}
+          </div>
+        )}
+
+        {/* Per-entry earnings list */}
+        {earningsList.filter((e) => e.status !== 'locked').length > 0 && (
+          <div className="mt-6 border-t border-gray-100 pt-4">
+            <p className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-3">
+              Recent Earnings
+            </p>
+            <div className="space-y-2">
+              {earningsList
+                .filter((e) => e.status !== 'locked')
+                .slice(0, 10)
+                .map((e) => (
+                  <div key={e.id}
+                       className="flex items-center justify-between py-2.5 px-4
+                                  rounded-xl bg-gray-50 border border-gray-100">
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-semibold text-gray-800 truncate">
+                        {e.categoryName || 'Service'}
+                      </p>
+                      <p className="text-xs text-gray-400">
+                        {e.customerName} ·{' '}
+                        {e.unlockedAt
+                          ? new Date(e.unlockedAt).toLocaleDateString('en-IN')
+                          : e.paidAt
+                          ? new Date(e.paidAt).toLocaleDateString('en-IN')
+                          : '—'}
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0 ml-4">
+                      <p className="text-sm font-bold text-emerald-700">
+                        +{formatPrice(e.baseAmount)}
+                      </p>
+                      <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full
+                        ${e.status === 'available'           ? 'bg-emerald-100 text-emerald-700' :
+                          e.status === 'pending_withdrawal'  ? 'bg-amber-100  text-amber-700'   :
+                          e.status === 'withdrawn'           ? 'bg-gray-100   text-gray-500'    :
+                                                               'bg-red-100    text-red-500'     }`}>
+                        {e.status === 'available'           ? 'Available'   :
+                         e.status === 'pending_withdrawal'  ? 'Processing'  :
+                         e.status === 'withdrawn'           ? 'Withdrawn'   : e.status}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+            </div>
           </div>
         )}
       </div>
