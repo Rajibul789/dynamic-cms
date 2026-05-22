@@ -9,6 +9,14 @@ import NotificationBell                 from '@/components/public/NotificationBe
 import ChatModal                         from '@/components/public/ChatModal';
 import LoadingSpinner                   from '@/components/shared/LoadingSpinner';
 import { useEarningsStore }              from '@/store/earningsStore';
+import {
+  useWithdrawalStore,
+  validateWithdrawalAmount,
+  calculateWithdrawalFee,
+  WITHDRAWAL_MIN,
+  WITHDRAWAL_MAX,
+  WITHDRAWAL_STEP,
+}                                        from '@/store/withdrawalStore';
 import { useToast }                     from '@/components/shared/Toast';
 import { formatPrice }                  from '@/lib/pricing';
 import {
@@ -147,6 +155,27 @@ export default function WorkerDashboardPage() {
   const lockedBalance        = earningsStore.lockedBalance;
   const totalEarnings        = earningsStore.totalEarnings;
 
+  const withdrawalStore       = useWithdrawalStore();
+  const withdrawals           = withdrawalStore.withdrawals;
+  const withdrawalsLoading    = withdrawalStore.withdrawalsLoading;
+  const subscribeWithdrawals  = withdrawalStore.subscribeWithdrawals.bind(withdrawalStore);
+  const unsubscribeWithdrawals = withdrawalStore.unsubscribeWithdrawals.bind(withdrawalStore);
+  const loadProcessingFee     = withdrawalStore.loadProcessingFee.bind(withdrawalStore);
+  const requestWithdrawal     = withdrawalStore.requestWithdrawal.bind(withdrawalStore);
+  const cancelWithdrawal      = withdrawalStore.cancelWithdrawal.bind(withdrawalStore);
+  const processingFeePercent  = withdrawalStore.processingFeePercent;
+
+  const [showWithdrawModal,   setShowWithdrawModal]   = useState(false);
+  const [withdrawAmount,      setWithdrawAmount]      = useState('');
+  const [withdrawMethod,      setWithdrawMethod]      = useState('upi');
+  const [withdrawing,         setWithdrawing]         = useState(false);
+  const [withdrawError,       setWithdrawError]       = useState('');
+  const [upiId,               setUpiId]               = useState('');
+  const [accountHolderName,   setAccountHolderName]   = useState('');
+  const [bankName,            setBankName]            = useState('');
+  const [accountNumber,       setAccountNumber]       = useState('');
+  const [ifscCode,            setIfscCode]            = useState('');
+
   useEffect(() => {
     if (!user?.uid) return;
     getWorkerProfile(user.uid)
@@ -154,7 +183,13 @@ export default function WorkerDashboardPage() {
       .catch(() => setLoading(false));
     subscribeWorkerBookings(user.uid);
     subscribeEarnings(user.uid);
-    return () => { unsubscribeWorkerBookings(); unsubscribeEarnings(); };
+    subscribeWithdrawals(user.uid);
+    loadProcessingFee();
+    return () => {
+      unsubscribeWorkerBookings();
+      unsubscribeEarnings();
+      unsubscribeWithdrawals();
+    };
   }, [user?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function handleAvailability() {
@@ -703,8 +738,8 @@ export default function WorkerDashboardPage() {
                     </div>
                   )}
                 </div>
-              );
-            })}
+            );
+        })}
           </div>
         )}
       </div>
@@ -863,8 +898,8 @@ export default function WorkerDashboardPage() {
                   </div>
                 </div>
               );
-            });
-          })()}
+              });
+            })()}
           </div>
         )}
 
@@ -915,6 +950,342 @@ export default function WorkerDashboardPage() {
           </div>
         )}
       </div>
+      {/* ── Part 8: Withdrawal System ───────────────────────────────────── */}
+      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 space-y-5">
+        <div className="flex items-center justify-between flex-wrap gap-3">
+          <div>
+            <h2 className="font-bold text-gray-900">Withdraw Earnings</h2>
+            <p className="text-gray-400 text-xs mt-0.5">
+              Min ₹1,000 · Max ₹20,000 · Multiples of ₹1,000 only
+            </p>
+          </div>
+          <div className="text-right">
+            <p className="text-xs text-gray-400">Available to withdraw</p>
+            <p className="text-2xl font-extrabold text-emerald-600">
+              {formatPrice(availableBalance)}
+            </p>
+          </div>
+        </div>
+
+        {availableBalance < WITHDRAWAL_MIN ? (
+          <div className="px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl">
+            <p className="text-gray-600 text-sm font-medium">
+              Minimum withdrawal is ₹{WITHDRAWAL_MIN.toLocaleString('en-IN')}.
+            </p>
+            <p className="text-gray-400 text-xs mt-0.5">
+              Complete more jobs and verify via OTP to increase your available balance.
+            </p>
+          </div>
+        ) : (
+          <button
+            onClick={() => { setShowWithdrawModal(true); setWithdrawError(''); }}
+            className="w-full py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white
+                       font-bold rounded-xl transition-colors flex items-center
+                       justify-center gap-2"
+          >
+            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24"
+                 stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round"
+                d="M2.25 18.75a60.07 60.07 0 0115.797 2.101c.727.198 1.453-.342
+                   1.453-1.096V18.75M3.75 4.5v.75A.75.75 0 013 6h-.75m0 0v-.375
+                   c0-.621.504-1.125 1.125-1.125H20.25M2.25 6v9m18-10.5v.75c0
+                   .414.336.75.75.75h.75m-1.5-1.5h.375c.621 0 1.125.504 1.125
+                   1.125v9.75c0 .621-.504 1.125-1.125 1.125h-.375m1.5-1.5H21a.75.75
+                   0 00-.75.75v.75m0 0H3.75m0 0h-.375a1.125 1.125 0 01-1.125-1.125
+                   V15m1.5 1.5v-.75A.75.75 0 003 15h-.75M15 10.5a3 3 0 11-6 0 3 3
+                   0 016 0zm3 0h.008v.008H18V10.5zm-12 0h.008v.008H6V10.5z" />
+            </svg>
+            Request Withdrawal
+          </button>
+        )}
+
+        {/* Withdrawal history */}
+        {withdrawals.length > 0 && (
+          <div className="border-t border-gray-100 pt-4 space-y-2">
+            <p className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-2">
+              Withdrawal History
+            </p>
+            {withdrawals.slice(0, 8).map((w) => (
+              <div key={w.id}
+                   className="flex items-center justify-between px-4 py-3
+                              rounded-xl bg-gray-50 border border-gray-100">
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-semibold text-gray-800">
+                    {formatPrice(w.amount)}
+                    <span className="text-gray-400 text-xs font-normal ml-1">
+                      → you receive {formatPrice(w.receivable)}
+                    </span>
+                  </p>
+                  <p className="text-xs text-gray-400">
+                    {w.method === 'upi' ? `UPI: ${w.upiId}` : `Bank: ${w.bankName}`}
+                    {' · '}
+                    {w.createdAt
+                      ? new Date(w.createdAt).toLocaleDateString('en-IN')
+                      : '—'}
+                  </p>
+                  {w.rejectionReason && (
+                    <p className="text-xs text-red-500 mt-0.5">
+                      Rejected: {w.rejectionReason}
+                    </p>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 shrink-0 ml-4">
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full
+                    ${w.status === 'pending'    ? 'bg-amber-100  text-amber-700'  :
+                      w.status === 'processing' ? 'bg-blue-100   text-blue-700'   :
+                      w.status === 'completed'  ? 'bg-green-100  text-green-700'  :
+                      w.status === 'rejected'   ? 'bg-red-100    text-red-600'    :
+                                                  'bg-gray-100   text-gray-500'   }`}>
+                    {w.status.charAt(0).toUpperCase() + w.status.slice(1)}
+                  </span>
+                  {w.status === 'pending' && (
+                    <button
+                      onClick={async () => {
+                        try {
+                          await cancelWithdrawal(w.id, user.uid);
+                          toast('Withdrawal cancelled.', 'success');
+                        } catch (err) {
+                          toast(err.message, 'error');
+                        }
+                      }}
+                      className="text-xs text-red-500 hover:text-red-700 font-medium"
+                    >
+                      Cancel
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Withdrawal modal */}
+      {showWithdrawModal && (() => {
+        const parsed = parseInt(withdrawAmount, 10) || 0;
+        const amountErr = withdrawAmount
+          ? validateWithdrawalAmount(parsed, availableBalance)
+          : null;
+        const breakdown = parsed > 0 && !amountErr
+          ? calculateWithdrawalFee(parsed, processingFeePercent)
+          : null;
+
+        return (
+          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm
+                          flex items-end sm:items-center justify-center p-0 sm:p-4"
+               onClick={(e) => { if (e.target === e.currentTarget) setShowWithdrawModal(false); }}>
+            <div className="bg-white w-full sm:max-w-md sm:rounded-2xl shadow-2xl
+                            flex flex-col max-h-[90vh] overflow-y-auto">
+              {/* Header */}
+              <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 shrink-0">
+                <h3 className="font-bold text-gray-900">Request Withdrawal</h3>
+                <button onClick={() => setShowWithdrawModal(false)}
+                        className="p-2 rounded-xl text-gray-400 hover:bg-gray-100">
+                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24"
+                       stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+
+              <div className="p-6 space-y-5">
+                {/* Amount input */}
+                <div>
+                  <label className="block text-sm font-semibold text-gray-700 mb-1.5">
+                    Withdrawal Amount <span className="text-red-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 font-semibold">₹</span>
+                    <input
+                      type="number"
+                      value={withdrawAmount}
+                      onChange={(e) => { setWithdrawAmount(e.target.value); setWithdrawError(''); }}
+                      placeholder="1000"
+                      min={WITHDRAWAL_MIN}
+                      max={WITHDRAWAL_MAX}
+                      step={WITHDRAWAL_STEP}
+                      className={`w-full pl-8 pr-4 py-3 rounded-xl border text-gray-900
+                                  text-sm focus:outline-none focus:ring-2 transition-colors
+                                  ${amountErr ? 'border-red-400 focus:ring-red-400' : 'border-gray-200 focus:ring-blue-500'}`}
+                    />
+                  </div>
+                  {amountErr && <p className="text-red-500 text-xs mt-1">{amountErr}</p>}
+                  <p className="text-gray-400 text-xs mt-1">
+                    Available: {formatPrice(availableBalance)} ·
+                    Max withdrawable: {formatPrice(Math.min(WITHDRAWAL_MAX, Math.floor(availableBalance / WITHDRAWAL_STEP) * WITHDRAWAL_STEP))}
+                  </p>
+                  {/* Quick select chips */}
+                  <div className="flex flex-wrap gap-2 mt-2">
+                    {[1000, 2000, 5000, 10000, 20000]
+                      .filter((v) => v <= availableBalance && v <= WITHDRAWAL_MAX)
+                      .map((v) => (
+                        <button key={v} type="button"
+                          onClick={() => { setWithdrawAmount(String(v)); setWithdrawError(''); }}
+                          className={`px-3 py-1 rounded-lg text-xs font-semibold border-2 transition-colors
+                            ${parseInt(withdrawAmount) === v
+                              ? 'border-emerald-500 bg-emerald-50 text-emerald-700'
+                              : 'border-gray-200 text-gray-500 hover:border-gray-300'}`}>
+                          ₹{v.toLocaleString('en-IN')}
+                        </button>
+                      ))}
+                  </div>
+                </div>
+
+                {/* Fee breakdown */}
+                {breakdown && (
+                  <div className="bg-gray-50 border border-gray-200 rounded-xl p-4 space-y-2">
+                    <p className="text-xs font-bold text-gray-500 uppercase tracking-widest">
+                      Breakdown
+                    </p>
+                    {[
+                      { label: 'Withdrawal amount',                         value: formatPrice(breakdown.withdrawalAmount) },
+                      { label: `Processing fee (${breakdown.feePercent}%, incl. GST)`, value: `−${formatPrice(breakdown.processingFee)}` },
+                    ].map(({ label, value }) => (
+                      <div key={label} className="flex justify-between text-sm text-gray-600">
+                        <span>{label}</span><span>{value}</span>
+                      </div>
+                    ))}
+                    <div className="flex justify-between font-bold text-gray-900 pt-2
+                                    border-t border-gray-200 text-sm">
+                      <span>You will receive in bank</span>
+                      <span className="text-emerald-600">{formatPrice(breakdown.receivable)}</span>
+                    </div>
+                  </div>
+                )}
+
+                {/* Method selector */}
+                <div>
+                  <label className="block text-sm font-semibold text-gray-700 mb-2">
+                    Payment Method <span className="text-red-500">*</span>
+                  </label>
+                  <div className="grid grid-cols-2 gap-3">
+                    {[
+                      { key: 'upi',  label: 'UPI',          desc: 'Instant transfer' },
+                      { key: 'bank', label: 'Bank Account',  desc: '1–3 business days' },
+                    ].map(({ key, label, desc }) => (
+                      <button key={key} type="button"
+                        onClick={() => setWithdrawMethod(key)}
+                        className={`flex flex-col items-start p-4 rounded-xl border-2 text-left
+                                    transition-colors
+                                    ${withdrawMethod === key
+                                      ? 'border-emerald-500 bg-emerald-50'
+                                      : 'border-gray-200 hover:border-gray-300'}`}>
+                        <div className="flex items-center gap-2 mb-1">
+                          <span className={`w-4 h-4 rounded-full border-2 flex items-center justify-center
+                            ${withdrawMethod === key ? 'border-emerald-500' : 'border-gray-400'}`}>
+                            {withdrawMethod === key && (
+                              <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                            )}
+                          </span>
+                          <span className={`font-semibold text-sm ${withdrawMethod === key ? 'text-emerald-700' : 'text-gray-700'}`}>
+                            {label}
+                          </span>
+                        </div>
+                        <p className="text-xs text-gray-400 pl-6">{desc}</p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* UPI fields */}
+                {withdrawMethod === 'upi' && (
+                  <div>
+                    <label className="block text-sm font-semibold text-gray-700 mb-1.5">
+                      UPI ID <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      value={upiId}
+                      onChange={(e) => { setUpiId(e.target.value); setWithdrawError(''); }}
+                      placeholder="yourname@upi"
+                      className="w-full px-4 py-3 rounded-xl border border-gray-200 text-sm
+                                 text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                    <p className="text-gray-400 text-xs mt-1">e.g. name@paytm, name@ybl, name@okicici</p>
+                  </div>
+                )}
+
+                {/* Bank fields */}
+                {withdrawMethod === 'bank' && (
+                  <div className="space-y-3">
+                    {[
+                      { label: 'Account Holder Name', value: accountHolderName, set: setAccountHolderName, placeholder: 'Full name as per bank' },
+                      { label: 'Bank Name',            value: bankName,          set: setBankName,          placeholder: 'e.g. HDFC Bank' },
+                      { label: 'Account Number',       value: accountNumber,     set: setAccountNumber,     placeholder: '9–18 digit account number', type: 'tel' },
+                      { label: 'IFSC Code',            value: ifscCode,          set: setIfscCode,          placeholder: 'e.g. HDFC0001234' },
+                    ].map(({ label, value, set, placeholder, type = 'text' }) => (
+                      <div key={label}>
+                        <label className="block text-xs font-semibold text-gray-700 mb-1">
+                          {label} <span className="text-red-500">*</span>
+                        </label>
+                        <input
+                          type={type}
+                          value={value}
+                          onChange={(e) => { set(e.target.value); setWithdrawError(''); }}
+                          placeholder={placeholder}
+                          className="w-full px-4 py-2.5 rounded-xl border border-gray-200 text-sm
+                                     text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {withdrawError && (
+                  <p className="text-red-500 text-sm font-medium">{withdrawError}</p>
+                )}
+
+                {/* Submit */}
+                <button
+                  disabled={withdrawing || !!amountErr || !breakdown}
+                  onClick={async () => {
+                    if (!breakdown) return;
+                    setWithdrawing(true);
+                    setWithdrawError('');
+                    try {
+                      await requestWithdrawal({
+                        workerId:   user.uid,
+                        workerName: user.name ?? profile?.name ?? '',
+                        amount:     breakdown.withdrawalAmount,
+                        method:     withdrawMethod,
+                        upiId,
+                        accountHolderName,
+                        bankName,
+                        accountNumber,
+                        ifscCode,
+                        availableBalance,
+                      });
+                      toast('Withdrawal request submitted!', 'success');
+                      setShowWithdrawModal(false);
+                      setWithdrawAmount('');
+                      setUpiId('');
+                      setAccountHolderName('');
+                      setBankName('');
+                      setAccountNumber('');
+                      setIfscCode('');
+                    } catch (err) {
+                      setWithdrawError(err.message);
+                    } finally {
+                      setWithdrawing(false);
+                    }
+                  }}
+                  className="w-full py-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold
+                             rounded-xl transition-colors disabled:opacity-40 flex items-center
+                             justify-center gap-2"
+                >
+                  {withdrawing ? (
+                    <><LoadingSpinner size="xs" /> Processing…</>
+                  ) : breakdown ? (
+                    <>Withdraw {formatPrice(breakdown.withdrawalAmount)} — Receive {formatPrice(breakdown.receivable)}</>
+                  ) : (
+                    'Enter amount to continue'
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Auto-opens after worker accepts a booking */}
       {chatCustomer && (
         <ChatModal
