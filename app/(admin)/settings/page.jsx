@@ -61,7 +61,18 @@ async function saveSettings(data) {
       maintenanceMode:      data.maintenanceMode      ?? false,
       maintenanceMessage:   data.maintenanceMessage   ?? '',
       estimatedReturn:      data.estimatedReturn      ?? '',
+      withdrawalFee:        data.withdrawalFee        ?? 11,
       updatedAt:            Timestamp.now(),
+    });
+
+    // Also save platform fee config to settings/platform
+    // (read by withdrawalStore.loadProcessingFee)
+    await setDoc(doc(db, 'settings', 'platform'), {
+      platformFee:     data.platformFeePercent ?? 10,
+      platformFeeType: 'percent',
+      withdrawalFee:   data.withdrawalFee      ?? 11,
+      gstPercent:      data.gstPercent         ?? 18,
+      updatedAt:       Timestamp.now(),
     });
     return;
   }
@@ -167,6 +178,7 @@ export default function SettingsPage() {
     maintenanceMode:      false,
     maintenanceMessage:   'We are performing scheduled maintenance. Please check back soon.',
     estimatedReturn:      '',
+    withdrawalFee:        11,
   };
 
   const {
@@ -209,6 +221,7 @@ export default function SettingsPage() {
           maintenanceMode:      data.maintenanceMode      ?? false,
           maintenanceMessage:   data.maintenanceMessage   ?? DEFAULTS.maintenanceMessage,
           estimatedReturn:      data.estimatedReturn      ?? '',
+          withdrawalFee:        data.withdrawalFee        ?? 11,
         });
       }
     } catch (err) {
@@ -244,10 +257,17 @@ export default function SettingsPage() {
   const labelCls = 'block text-sm font-medium text-admin-muted mb-1.5';
 
   // Pricing preview calculation
-  const previewBase = 1000;
-  const previewPf   = parseFloat((previewBase * (platformFeePercent ?? 10) / 100).toFixed(2));
-  const previewGst  = parseFloat(((previewBase + previewPf) * (gstPercent ?? 18) / 100).toFixed(2));
+  const previewBase  = 1000;
+  const previewPf    = parseFloat((previewBase * (platformFeePercent ?? 10) / 100).toFixed(2));
+  // GST applies ONLY on platform fee (not on worker earnings) — matches lib/pricing.js
+  const previewGst   = parseFloat((previewPf * (gstPercent ?? 18) / 100).toFixed(2));
   const previewTotal = previewBase + previewPf + previewGst;
+
+  // Withdrawal fee preview
+  const withdrawalFeeWatch = watch('withdrawalFee') ?? 11;
+  const previewWithdrawal  = 1000;
+  const previewWdFee       = parseFloat((previewWithdrawal * withdrawalFeeWatch / 100).toFixed(2));
+  const previewWdReceive   = previewWithdrawal - previewWdFee;
 
   if (loading) {
     return (
@@ -438,7 +458,7 @@ export default function SettingsPage() {
           <div className="bg-admin-bg border border-admin-border rounded-xl p-4 text-xs
                           font-mono text-admin-muted space-y-1">
             <p><span className="text-brand-400">PLATFORM_FEE</span> = BASE × PLATFORM_FEE%</p>
-            <p><span className="text-blue-400">GST</span> = (BASE + PLATFORM_FEE) × GST%</p>
+            <p><span className="text-blue-400">GST</span> = PLATFORM_FEE × GST% &nbsp;<span className="text-amber-400">(GST on platform fee only)</span></p>
             <p><span className="text-emerald-400">FINAL</span> = BASE + PLATFORM_FEE + GST</p>
           </div>
 
@@ -482,7 +502,7 @@ export default function SettingsPage() {
               {[
                 { label: 'Worker receives',              value: '₹1,000',                             cls: 'text-admin-text' },
                 { label: `Platform fee (${platformFeePercent ?? 10}%)`, value: `+₹${previewPf.toLocaleString('en-IN')}`, cls: 'text-admin-muted' },
-                { label: `GST (${gstPercent ?? 18}%)`,  value: `+₹${previewGst.toLocaleString('en-IN')}`, cls: 'text-admin-muted' },
+                { label: `GST on platform fee (${gstPercent ?? 18}%)`, value: `+₹${previewGst.toLocaleString('en-IN')}`, cls: 'text-admin-muted' },
               ].map(({ label, value, cls }) => (
                 <div key={label} className="flex justify-between text-sm">
                   <span className="text-admin-muted">{label}</span>
@@ -498,7 +518,73 @@ export default function SettingsPage() {
           </div>
         </div>
 
-        {/* ── 5. Razorpay ──────────────────────────────────────────────────── */}
+        {/* ── 5. Withdrawal Processing Fee ─────────────────────────────────── */}
+        <div className="bg-admin-card border border-admin-border rounded-2xl p-6 space-y-5">
+          <div>
+            <h2 className="font-semibold text-admin-text flex items-center gap-2">
+              <PaymentIcon className="w-4 h-4 text-admin-muted" />
+              Withdrawal Processing Fee
+            </h2>
+            <p className="text-admin-muted text-xs mt-1">
+              Fee charged when a worker withdraws earnings. Already includes GST — do NOT add
+              GST separately on top. Applied globally to all withdrawal requests.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 items-start">
+            <div>
+              <label className={labelCls}>Processing Fee %</label>
+              <div className="relative">
+                <input
+                  {...register('withdrawalFee', { valueAsNumber: true })}
+                  type="number" min="0" max="30" step="0.5"
+                  className={inputCls}
+                />
+                <span className="absolute right-4 top-1/2 -translate-y-1/2 text-admin-muted text-sm">%</span>
+              </div>
+              <p className="mt-1 text-xs text-admin-muted/60">
+                Default: 11% (includes 18% GST). Example: ₹1,000 × 11% = ₹110 fee.
+              </p>
+              {errors.withdrawalFee && (
+                <p className="mt-1 text-xs text-red-400">{errors.withdrawalFee.message}</p>
+              )}
+            </div>
+
+            {/* Live withdrawal preview */}
+            <div className="bg-admin-bg border border-admin-border rounded-xl p-4">
+              <p className="text-xs font-bold text-admin-muted uppercase tracking-widest mb-3">
+                Preview — ₹1,000 withdrawal
+              </p>
+              <div className="space-y-1.5">
+                {[
+                  { label: 'Withdrawal amount',                        value: '₹1,000',                                   cls: 'text-admin-text' },
+                  { label: `Processing fee (${withdrawalFeeWatch}%, incl. GST)`, value: `−₹${previewWdFee.toLocaleString('en-IN')}`, cls: 'text-amber-400'  },
+                ].map(({ label, value, cls }) => (
+                  <div key={label} className="flex justify-between text-sm">
+                    <span className="text-admin-muted">{label}</span>
+                    <span className={cls}>{value}</span>
+                  </div>
+                ))}
+                <div className="flex justify-between text-sm font-bold text-admin-text
+                                pt-2 border-t border-admin-border">
+                  <span>Worker receives in bank</span>
+                  <span className="text-emerald-400">₹{previewWdReceive.toLocaleString('en-IN')}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-start gap-3 bg-blue-500/10 border border-blue-500/20
+                          rounded-xl p-4">
+            <InfoIcon className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
+            <p className="text-blue-300 text-xs leading-relaxed">
+              Changes take effect immediately for all new withdrawal requests. Existing
+              pending withdrawals use the fee that was set when they were created.
+            </p>
+          </div>
+        </div>
+
+        {/* ── 6. Razorpay ──────────────────────────────────────────────────── */}
         <div className="bg-admin-card border border-admin-border rounded-2xl p-6 space-y-5">
           <div className="flex items-start justify-between">
             <div>
@@ -567,7 +653,7 @@ export default function SettingsPage() {
           </div>
         </div>
 
-        {/* ── 6. Maintenance Mode ───────────────────────────────────────────── */}
+        {/* ── 7. Maintenance Mode ───────────────────────────────────────────── */}
         <div className={`bg-admin-card rounded-2xl p-6 space-y-5 transition-colors border-2
                          ${maintenanceMode
                            ? 'border-amber-500/40 bg-amber-500/5'
