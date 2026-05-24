@@ -8,7 +8,7 @@ import {
   DashboardIcon, PageIcon, CategoryIcon, UserIcon,
   WorkerIcon, BookingIcon, MediaIcon, SettingsIcon,
   TrashIcon, ServicesIcon, MenuIcon, CloseIcon,
-  LogoutIcon, AdminIcon,
+  LogoutIcon, AdminIcon, PaymentIcon,
 }                                            from '@/components/icons';
 
 // ─── Navigation items ─────────────────────────────────────────────────────────
@@ -22,6 +22,7 @@ const NAV_PRIMARY = [
   { href: '/bookings',           label: 'Bookings',      Icon: BookingIcon,   exact: false },
   { href: '/admin-job-requests', label: 'Job Requests',  Icon: ServicesIcon,  exact: false },
   { href: '/media',              label: 'Media',         Icon: MediaIcon,     exact: false },
+  { href: '/withdrawals',        label: 'Withdrawals',   Icon: PaymentIcon,   exact: false },
   { href: '/settings',           label: 'Settings',      Icon: SettingsIcon,  exact: false },
 ];
 

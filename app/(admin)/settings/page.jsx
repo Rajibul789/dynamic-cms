@@ -10,6 +10,7 @@ import {
   SettingsIcon, SpinnerIcon, CheckIcon, GlobeIcon,
   PaymentIcon, WarningIcon, InfoIcon,
 }                                           from '@/components/icons';
+import { invalidatePricingCache }          from '@/lib/pricing';
 
 const MODE = process.env.NEXT_PUBLIC_BACKEND_MODE;
 
@@ -57,6 +58,8 @@ async function saveSettings(data) {
       razorpayMerchantName: data.razorpayMerchantName ?? '',
       razorpaySupportEmail: data.razorpaySupportEmail ?? '',
       platformFeePercent:   data.platformFeePercent   ?? 10,
+      platformFeeType:      data.platformFeeType      ?? 'percent',
+      platformFixed:        data.platformFixed        ?? 0,
       gstPercent:           data.gstPercent           ?? 18,
       maintenanceMode:      data.maintenanceMode      ?? false,
       maintenanceMessage:   data.maintenanceMessage   ?? '',
@@ -69,11 +72,14 @@ async function saveSettings(data) {
     // (read by withdrawalStore.loadProcessingFee)
     await setDoc(doc(db, 'settings', 'platform'), {
       platformFee:     data.platformFeePercent ?? 10,
-      platformFeeType: 'percent',
+      platformFeeType: data.platformFeeType    ?? 'percent',
+      platformFixed:   data.platformFixed      ?? 0,
       withdrawalFee:   data.withdrawalFee      ?? 11,
       gstPercent:      data.gstPercent         ?? 18,
       updatedAt:       Timestamp.now(),
     });
+    // Invalidate client-side pricing cache so new fee rates apply immediately
+    invalidatePricingCache();
     return;
   }
   if (MODE === 'server') {
@@ -174,6 +180,8 @@ export default function SettingsPage() {
     razorpayMerchantName: '',
     razorpaySupportEmail: '',
     platformFeePercent:   10,
+    platformFeeType:      'percent',
+    platformFixed:        0,
     gstPercent:           18,
     maintenanceMode:      false,
     maintenanceMessage:   'We are performing scheduled maintenance. Please check back soon.',
@@ -192,6 +200,8 @@ export default function SettingsPage() {
   const primaryColor      = watch('primaryColor');
   const siteName          = watch('siteName');
   const platformFeePercent = watch('platformFeePercent');
+  const platformFeeType    = watch('platformFeeType');
+  const platformFixed      = watch('platformFixed') ?? 0;
   const gstPercent         = watch('gstPercent');
   const maintenanceMode    = watch('maintenanceMode');
 
@@ -217,6 +227,8 @@ export default function SettingsPage() {
           razorpayMerchantName: data.razorpayMerchantName ?? '',
           razorpaySupportEmail: data.razorpaySupportEmail ?? '',
           platformFeePercent:   data.platformFeePercent   ?? 10,
+          platformFeeType:      data.platformFeeType      ?? 'percent',
+          platformFixed:        data.platformFixed        ?? 0,
           gstPercent:           data.gstPercent           ?? 18,
           maintenanceMode:      data.maintenanceMode      ?? false,
           maintenanceMessage:   data.maintenanceMessage   ?? DEFAULTS.maintenanceMessage,
@@ -258,7 +270,9 @@ export default function SettingsPage() {
 
   // Pricing preview calculation
   const previewBase  = 1000;
-  const previewPf    = parseFloat((previewBase * (platformFeePercent ?? 10) / 100).toFixed(2));
+  const previewPf    = platformFeeType === 'fixed'
+    ? parseFloat((platformFixed ?? 0).toFixed(2))
+    : parseFloat((previewBase * (platformFeePercent ?? 10) / 100).toFixed(2));
   // GST applies ONLY on platform fee (not on worker earnings) — matches lib/pricing.js
   const previewGst   = parseFloat((previewPf * (gstPercent ?? 18) / 100).toFixed(2));
   const previewTotal = previewBase + previewPf + previewGst;
@@ -463,18 +477,73 @@ export default function SettingsPage() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-            <div>
-              <label className={labelCls}>Platform Fee %</label>
-              <div className="relative">
-                <input
-                  {...register('platformFeePercent', { valueAsNumber: true })}
-                  type="number" min="0" max="50" step="0.5"
-                  className={inputCls}
-                />
-                <span className="absolute right-4 top-1/2 -translate-y-1/2 text-admin-muted text-sm">%</span>
+            {/* Fee type toggle + inputs */}
+            <div className="sm:col-span-2 space-y-4">
+              <div>
+                <label className={labelCls}>Platform Fee Type</label>
+                <div className="grid grid-cols-2 gap-3">
+                  {[
+                    { key: 'percent', label: 'Percentage (%)', desc: 'e.g. 10% of agreed price' },
+                    { key: 'fixed',   label: 'Fixed Amount (₹)', desc: 'e.g. ₹100 flat fee' },
+                  ].map(({ key, label, desc }) => (
+                    <button key={key} type="button"
+                      onClick={() => setValue('platformFeeType', key, { shouldDirty: true })}
+                      className={`flex flex-col items-start p-3 rounded-xl border-2 text-left
+                                  transition-colors
+                                  ${platformFeeType === key
+                                    ? 'border-brand-500 bg-brand-500/10'
+                                    : 'border-admin-border hover:border-admin-muted'}`}>
+                      <div className="flex items-center gap-2 mb-0.5">
+                        <span className={`w-3.5 h-3.5 rounded-full border-2 flex items-center
+                                          justify-center
+                                          ${platformFeeType === key
+                                            ? 'border-brand-500'
+                                            : 'border-admin-muted'}`}>
+                          {platformFeeType === key && (
+                            <span className="w-2 h-2 rounded-full bg-brand-500" />
+                          )}
+                        </span>
+                        <span className={`text-sm font-semibold
+                          ${platformFeeType === key ? 'text-brand-400' : 'text-admin-text'}`}>
+                          {label}
+                        </span>
+                      </div>
+                      <p className="text-admin-muted text-xs pl-5">{desc}</p>
+                    </button>
+                  ))}
+                </div>
               </div>
-              {errors.platformFeePercent && (
-                <p className="mt-1 text-xs text-red-400">{errors.platformFeePercent.message}</p>
+
+              {platformFeeType === 'percent' ? (
+                <div>
+                  <label className={labelCls}>Platform Fee %</label>
+                  <div className="relative">
+                    <input
+                      {...register('platformFeePercent', { valueAsNumber: true })}
+                      type="number" min="0" max="50" step="0.5"
+                      className={inputCls}
+                    />
+                    <span className="absolute right-4 top-1/2 -translate-y-1/2 text-admin-muted text-sm">%</span>
+                  </div>
+                  {errors.platformFeePercent && (
+                    <p className="mt-1 text-xs text-red-400">{errors.platformFeePercent.message}</p>
+                  )}
+                </div>
+              ) : (
+                <div>
+                  <label className={labelCls}>Fixed Platform Fee (₹)</label>
+                  <div className="relative">
+                    <span className="absolute left-4 top-1/2 -translate-y-1/2 text-admin-muted text-sm">₹</span>
+                    <input
+                      {...register('platformFixed', { valueAsNumber: true })}
+                      type="number" min="0" max="10000" step="10"
+                      className={`${inputCls} pl-8`}
+                    />
+                  </div>
+                  <p className="mt-1 text-xs text-admin-muted/60">
+                    Flat fee charged regardless of the agreed price.
+                  </p>
+                </div>
               )}
             </div>
             <div>
@@ -501,7 +570,7 @@ export default function SettingsPage() {
             <div className="space-y-1.5">
               {[
                 { label: 'Worker receives',              value: '₹1,000',                             cls: 'text-admin-text' },
-                { label: `Platform fee (${platformFeePercent ?? 10}%)`, value: `+₹${previewPf.toLocaleString('en-IN')}`, cls: 'text-admin-muted' },
+                { label: platformFeeType === 'fixed' ? `Platform fee (fixed ₹${platformFixed})` : `Platform fee (${platformFeePercent ?? 10}%)`, value: `+₹${previewPf.toLocaleString('en-IN')}`, cls: 'text-admin-muted' },
                 { label: `GST on platform fee (${gstPercent ?? 18}%)`, value: `+₹${previewGst.toLocaleString('en-IN')}`, cls: 'text-admin-muted' },
               ].map(({ label, value, cls }) => (
                 <div key={label} className="flex justify-between text-sm">
