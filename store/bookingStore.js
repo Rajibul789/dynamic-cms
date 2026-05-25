@@ -25,8 +25,6 @@ function normalizeBooking(docSnap) {
     quoteId:       d.quoteId       ?? null,
     status:          d.status          ?? 'pending',
     paymentStatus:   d.paymentStatus   ?? 'unpaid',
-    readyForPayment: d.readyForPayment ?? false,
-    cancelledBy:     d.cancelledBy     ?? null,
     paymentRef:      d.paymentRef      ?? null,
     // Revealed after payment — phone numbers of both parties
     workerPhone:     d.workerPhone     ?? null,
@@ -429,43 +427,27 @@ export const useBookingStore = create((set, get) => ({
     return data;
   },
 
-  // ── Cancel booking ────────────────────────────────────────────────────────
-  //
-  // Rules:
-  //   BEFORE final price confirmed by BOTH parties → either side can cancel
-  //   AFTER both confirmations (readyForPayment) → cannot cancel
-  //   AFTER payment → permanently locked
-  //
-  // cancelledBy: 'customer' | 'worker'
+  // ── Cancel (customer) — blocked after payment ────────────────────────────
 
-  async cancelBooking(bookingId, booking, cancelledBy = 'customer') {
+  async cancelBooking(bookingId, booking) {
     if (booking.paymentStatus === 'paid') {
       throw new Error('This booking cannot be cancelled after payment has been made.');
-    }
-
-    // Block if both sides have already confirmed the final price
-    if (booking.readyForPayment) {
-      throw new Error(
-        'Both parties have confirmed the final price. Cancellation is no longer allowed. ' +
-        'The customer must proceed to payment or contact support.',
-      );
     }
 
     const { db }                        = await import('@/lib/firebase/config');
     const { doc, updateDoc, Timestamp } = await import('firebase/firestore');
 
     await updateDoc(doc(db, 'bookings', bookingId), {
-      status:      'cancelled',
-      cancelledBy,
-      updatedAt:   Timestamp.now(),
+      status:    'cancelled',
+      updatedAt: Timestamp.now(),
     });
 
-    const notifyUid  = cancelledBy === 'customer' ? booking.workerId  : booking.customerId;
-    const notifyData = cancelledBy === 'customer'
-      ? { categoryName: booking.categoryName, cancelledByWorker: false }
-      : { workerName: booking.workerName, categoryName: booking.categoryName, cancelledByWorker: true };
-
-    await createNotification(notifyUid, 'booking_cancelled', notifyData, bookingId);
+    await createNotification(
+      booking.workerId,
+      'booking_cancelled',
+      { categoryName: booking.categoryName, cancelledByWorker: false },
+      bookingId,
+    );
   },
 
   // ── Mark as paid ──────────────────────────────────────────────────────────
@@ -544,6 +526,28 @@ export const useBookingStore = create((set, get) => ({
       });
     } catch (err) {
       console.warn('[bookingStore] markBookingPaid: failed to create earnings entry', err.message);
+    }
+
+    // Write transaction audit record
+    try {
+      await addDoc(collection(db, 'transactions'), {
+        bookingId,
+        customerId:   booking.customerId,
+        customerName: booking.customerName,
+        workerId:     booking.workerId,
+        workerName:   booking.workerName,
+        categoryName: booking.categoryName ?? '',
+        amount:       totalPaid,          // total charged to customer
+        workerAmount: basePrice,          // what worker earns
+        platformFee,
+        gstAmount,
+        paymentRef,
+        type:         'booking_payment',  // booking_payment | refund
+        status:       'completed',
+        createdAt:    now,
+      });
+    } catch (err) {
+      console.warn('[bookingStore] markBookingPaid: failed to write transaction', err.message);
     }
 
     // Notify both parties
