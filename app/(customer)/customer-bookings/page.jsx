@@ -12,10 +12,16 @@ import { CheckIcon, StarIcon, CloseIcon } from '@/components/icons';
 import ChatModal from '@/components/public/ChatModal';
 
 const STATUS_STYLES = {
-  pending:   { label: 'Pending',   cls: 'bg-amber-100  text-amber-700'  },
-  accepted:  { label: 'Accepted',  cls: 'bg-blue-100   text-blue-700'   },
-  completed: { label: 'Completed', cls: 'bg-green-100  text-green-700'  },
-  cancelled: { label: 'Cancelled', cls: 'bg-gray-100   text-gray-500'   },
+  pending_chat:             { label: 'Awaiting Worker',  cls: 'bg-amber-100   text-amber-700'  },
+  discussing:               { label: 'Discussing',       cls: 'bg-blue-100    text-blue-700'   },
+  final_price_pending:      { label: 'Price Agreed',     cls: 'bg-purple-100  text-purple-700' },
+  ready_for_payment:        { label: 'Ready to Pay',     cls: 'bg-indigo-100  text-indigo-700' },
+  paid:                     { label: 'Paid',             cls: 'bg-emerald-100 text-emerald-700'},
+  completed:                { label: 'Completed',        cls: 'bg-green-100   text-green-700'  },
+  cancelled_before_payment: { label: 'Cancelled',        cls: 'bg-gray-100    text-gray-500'   },
+  pending:                  { label: 'Awaiting Worker',  cls: 'bg-amber-100   text-amber-700'  },
+  accepted:                 { label: 'Discussing',       cls: 'bg-blue-100    text-blue-700'   },
+  cancelled:                { label: 'Cancelled',        cls: 'bg-gray-100    text-gray-500'   },
 };
 
 function formatDate(iso) {
@@ -137,12 +143,12 @@ export default function CustomerBookingsPage() {
     return () => unsubscribeCustomerBookings();
   }, [user?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const filtered = useMemo(() =>
-    filter === 'all'
-      ? customerBookings
-      : customerBookings.filter((b) => b.status === filter),
-    [customerBookings, filter],
-  );
+  const filtered = useMemo(() => {
+    if (filter === 'all') return customerBookings;
+    if (filter === 'pending_chat') return customerBookings.filter((b) => b.status === 'pending_chat' || b.status === 'pending');
+    if (filter === 'cancelled_before_payment') return customerBookings.filter((b) => b.status === 'cancelled_before_payment' || b.status === 'cancelled');
+    return customerBookings.filter((b) => b.status === filter);
+  }, [customerBookings, filter]);
 
   async function handleCancel(booking) {
     if (!window.confirm(`Cancel this booking with ${booking.workerName}?`)) return;
@@ -177,9 +183,12 @@ export default function CustomerBookingsPage() {
   }
 
   const counts = {
-    pending:   customerBookings.filter((b) => b.status === 'pending').length,
-    accepted:  customerBookings.filter((b) => b.status === 'accepted').length,
-    completed: customerBookings.filter((b) => b.status === 'completed').length,
+    pending_chat:             customerBookings.filter((b) => b.status === 'pending_chat' || b.status === 'pending').length,
+    discussing:               customerBookings.filter((b) => b.status === 'discussing' || b.status === 'accepted').length,
+    ready_for_payment:        customerBookings.filter((b) => b.status === 'ready_for_payment').length,
+    paid:                     customerBookings.filter((b) => b.status === 'paid').length,
+    completed:                customerBookings.filter((b) => b.status === 'completed').length,
+    cancelled_before_payment: customerBookings.filter((b) => b.status === 'cancelled_before_payment' || b.status === 'cancelled').length,
   };
 
   return (
@@ -200,10 +209,12 @@ export default function CustomerBookingsPage() {
       <div className="flex gap-1 bg-gray-100 rounded-xl p-1 flex-wrap">
         {[
           { id: 'all',       label: `All (${customerBookings.length})`  },
-          { id: 'pending',   label: `Pending (${counts.pending})`       },
-          { id: 'accepted',  label: `Accepted (${counts.accepted})`     },
-          { id: 'completed', label: `Completed (${counts.completed})`   },
-          { id: 'cancelled', label: 'Cancelled'                         },
+          { id: 'pending_chat',             label: `Awaiting (${counts.pending_chat})` },
+          { id: 'discussing',               label: `Discussing (${counts.discussing})` },
+          { id: 'ready_for_payment',        label: `Ready (${counts.ready_for_payment})` },
+          { id: 'paid',                     label: `Paid (${counts.paid})` },
+          { id: 'completed',                label: `Done (${counts.completed})` },
+          { id: 'cancelled_before_payment', label: 'Cancelled' },
         ].map(({ id, label }) => (
           <button
             key={id}
@@ -247,10 +258,15 @@ export default function CustomerBookingsPage() {
         <div className="space-y-4">
           {filtered.map((booking) => {
             const statusInfo = STATUS_STYLES[booking.status] ?? STATUS_STYLES.pending;
-            const canCancel  = (booking.status === 'pending' || booking.status === 'accepted') &&
-                             booking.paymentStatus !== 'paid' &&
-                             !booking.readyForPayment;
-            const canReview  = booking.status === 'completed';
+            const canCancel  = (
+                               booking.status === 'pending_chat' ||
+                               booking.status === 'pending' ||
+                               booking.status === 'discussing' ||
+                               booking.status === 'accepted' ||
+                               booking.status === 'final_price_pending'
+                             ) && booking.paymentStatus !== 'paid' &&
+                             booking.status !== 'paid' && !booking.readyForPayment;
+            const canReview  = booking.status === 'completed' && booking.otpVerified;
 
             return (
               <div key={booking.id}
@@ -358,32 +374,6 @@ export default function CustomerBookingsPage() {
                       </p>
                       <p className="text-blue-500 text-xs mt-1.5 font-medium">
                         ⚠ Do not share this OTP before the work is completed.
-                      </p>
-                    </div>
-                  </div>
-                )}
-
-                {/* OTP locked — admin dispute notice */}
-                {booking.paymentStatus === 'paid' &&
-                 booking.otpStatus === 'locked' &&
-                 booking.status !== 'completed' && (
-                  <div className="flex items-start gap-3 px-4 py-3.5 bg-orange-50
-                                  border border-orange-200 rounded-xl">
-                    <svg className="w-4 h-4 text-orange-500 shrink-0 mt-0.5" fill="none"
-                         viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                      <path strokeLinecap="round" strokeLinejoin="round"
-                        d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71
-                           c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5
-                           -3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
-                    </svg>
-                    <div>
-                      <p className="text-orange-800 text-sm font-bold">
-                        OTP verification locked — requires admin resolution
-                      </p>
-                      <p className="text-orange-700 text-xs mt-0.5 leading-relaxed">
-                        The worker entered too many incorrect OTP attempts.
-                        An admin will manually review and complete this booking.
-                        Contact support if needed.
                       </p>
                     </div>
                   </div>

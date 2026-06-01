@@ -23,7 +23,7 @@ function normalizeBooking(docSnap) {
     gstAmount:     d.gstAmount     ?? 0,
     jobRequestId:  d.jobRequestId  ?? null,
     quoteId:       d.quoteId       ?? null,
-    status:          d.status          ?? 'pending',
+    status:          d.status          ?? 'pending_chat',
     paymentStatus:   d.paymentStatus   ?? 'unpaid',
     paymentRef:      d.paymentRef      ?? null,
     // Revealed after payment — phone numbers of both parties
@@ -34,6 +34,11 @@ function normalizeBooking(docSnap) {
     otpVerified:     d.otpVerified     ?? false,  // true once worker enters correct OTP
     otpStatus:       d.otpStatus       ?? 'pending', // pending | verified | locked | dispute
     otpAttempts:     d.otpAttempts     ?? 0,
+    // Chat → booking linkage
+    readyForPayment: d.readyForPayment ?? false,
+    confirmedPrice:  d.confirmedPrice  ?? null,
+    cancelledBy:     d.cancelledBy     ?? null,
+    completedAt:     ts(d.completedAt),
     createdAt:       ts(d.createdAt),
     updatedAt:       ts(d.updatedAt),
   };
@@ -235,7 +240,7 @@ export const useBookingStore = create((set, get) => ({
       gstAmount:     data.gstAmount     ?? 0,
       jobRequestId:  data.jobRequestId  ?? null,
       quoteId:       data.quoteId       ?? null,
-      status:        'pending',
+      status:        'pending_chat',
       paymentStatus: 'unpaid',
       paymentRef:    null,
       createdAt:     now,
@@ -281,13 +286,14 @@ export const useBookingStore = create((set, get) => ({
       doc, updateDoc, collection, query, where, getDocs, Timestamp,
     } = await import('firebase/firestore');
 
-    // Check for active paid booking
+    // Check for active paid booking awaiting OTP completion.
+    // Only status='paid' can have paymentStatus='paid' — other statuses
+    // (discussing, final_price_pending, ready_for_payment) haven't been paid yet.
     const activeSnap = await getDocs(
       query(
         collection(db, 'bookings'),
-        where('workerId',      '==', booking.workerId),
-        where('paymentStatus', '==', 'paid'),
-        where('status',        '==', 'accepted'),
+        where('workerId', '==', booking.workerId),
+        where('status',   '==', 'paid'),
       ),
     );
 
@@ -303,7 +309,7 @@ export const useBookingStore = create((set, get) => ({
     }
 
     await updateDoc(doc(db, 'bookings', bookingId), {
-      status:    'accepted',
+      status:    'discussing',
       updatedAt: Timestamp.now(),
     });
 
@@ -329,7 +335,7 @@ export const useBookingStore = create((set, get) => ({
     const { doc, updateDoc, Timestamp } = await import('firebase/firestore');
 
     await updateDoc(doc(db, 'bookings', bookingId), {
-      status:    'cancelled',
+      status:    'cancelled_before_payment',
       updatedAt: Timestamp.now(),
     });
 
@@ -345,38 +351,14 @@ export const useBookingStore = create((set, get) => ({
     );
   },
 
-  // ── Complete (worker) — with auto-verification at 999 orders ─────────────
-
+  // ── completeBooking — DEPRECATED in favour of verifyOtpAndComplete ─────────
+  // Kept to prevent crash if called from old cached code.
+  // In production this is never called — OTP verification via
+  // /api/bookings/verify-otp is the only way to mark a booking complete.
   async completeBooking(bookingId, booking) {
-    const { db }                              = await import('@/lib/firebase/config');
-    const { doc, updateDoc, runTransaction, Timestamp } =
-      await import('firebase/firestore');
-
-    await updateDoc(doc(db, 'bookings', bookingId), {
-      status:    'completed',
-      updatedAt: Timestamp.now(),
-    });
-
-    const workerRef = doc(db, 'workers', booking.workerId);
-    await runTransaction(db, async (transaction) => {
-      const snap = await transaction.get(workerRef);
-      if (!snap.exists()) return;
-
-      const data      = snap.data();
-      const newCount  = (data.ordersCompleted ?? 0) + 1;
-      const update    = { ordersCompleted: newCount, updatedAt: Timestamp.now() };
-
-      if (newCount >= 999 && !data.isVerified) {
-        update.isVerified = true;
-      }
-      transaction.update(workerRef, update);
-    });
-
-    await createNotification(
-      booking.customerId,
-      'booking_completed',
-      { workerName: booking.workerName },
-      bookingId,
+    throw new Error(
+      'Direct completion is not allowed. ' +
+      'The customer must provide the OTP to mark this booking as complete.',
     );
   },
 
@@ -430,7 +412,7 @@ export const useBookingStore = create((set, get) => ({
   // ── Cancel (customer) — blocked after payment ────────────────────────────
 
   async cancelBooking(bookingId, booking) {
-    if (booking.paymentStatus === 'paid') {
+    if (booking.paymentStatus === 'paid' || booking.status === 'paid') {
       throw new Error('This booking cannot be cancelled after payment has been made.');
     }
 
@@ -438,7 +420,7 @@ export const useBookingStore = create((set, get) => ({
     const { doc, updateDoc, Timestamp } = await import('firebase/firestore');
 
     await updateDoc(doc(db, 'bookings', bookingId), {
-      status:    'cancelled',
+      status:    'cancelled_before_payment',
       updatedAt: Timestamp.now(),
     });
 
@@ -453,10 +435,11 @@ export const useBookingStore = create((set, get) => ({
   // ── Mark as paid ──────────────────────────────────────────────────────────
   //
   // After payment:
-  //  1. Booking status updated to 'accepted' (if pending) + paymentStatus = 'paid'
-  //  2. Phone numbers of both parties written into booking doc (revealed in UI)
-  //  3. Worker earnings entry created in workerEarnings collection
-  //  4. Notifications sent to both parties
+  //  1. Booking status → 'paid' (Part 13 status)
+  //  2. Phone numbers revealed, OTP generated
+  //  3. Worker earnings entry created (status: 'locked' until OTP)
+  //  4. Transaction audit record written
+  //  5. Notifications sent to both parties
 
   async markBookingPaid(bookingId, paymentRef) {
     const { db } = await import('@/lib/firebase/config');
@@ -492,7 +475,7 @@ export const useBookingStore = create((set, get) => ({
     await updateDoc(doc(db, 'bookings', bookingId), {
       paymentStatus: 'paid',
       paymentRef,
-      status:        booking.status === 'pending' ? 'accepted' : booking.status,
+      status:        'paid',
       workerPhone,
       customerPhone,
       completionOtp,

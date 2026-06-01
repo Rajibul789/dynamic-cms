@@ -26,10 +26,18 @@ import {
 }                                       from '@/components/icons';
 
 const STATUS_STYLES = {
-  pending:   { label: 'New Request', color: 'bg-amber-100  text-amber-700'  },
-  accepted:  { label: 'Accepted',    color: 'bg-blue-100   text-blue-700'   },
-  completed: { label: 'Completed',   color: 'bg-green-100  text-green-700'  },
-  cancelled: { label: 'Cancelled',   color: 'bg-gray-100   text-gray-500'   },
+  // Part 13: full booking status flow
+  pending_chat:             { label: 'New Request',     color: 'bg-amber-100  text-amber-700'  },
+  discussing:               { label: 'Discussing',      color: 'bg-blue-100   text-blue-700'   },
+  final_price_pending:      { label: 'Price Pending',   color: 'bg-purple-100 text-purple-700' },
+  ready_for_payment:        { label: 'Awaiting Payment',color: 'bg-indigo-100 text-indigo-700' },
+  paid:                     { label: 'Paid',            color: 'bg-emerald-100 text-emerald-700'},
+  completed:                { label: 'Completed',       color: 'bg-green-100  text-green-700'  },
+  cancelled_before_payment: { label: 'Cancelled',       color: 'bg-gray-100   text-gray-500'   },
+  // Legacy fallback
+  pending:                  { label: 'New Request',     color: 'bg-amber-100  text-amber-700'  },
+  accepted:                 { label: 'Discussing',      color: 'bg-blue-100   text-blue-700'   },
+  cancelled:                { label: 'Cancelled',       color: 'bg-gray-100   text-gray-500'   },
 };
 
 function formatDateTime(iso) {
@@ -128,7 +136,6 @@ export default function WorkerDashboardPage() {
     unsubscribeWorkerBookings,
     acceptBooking,
     rejectBooking,
-    completeBooking,
     verifyOtpAndComplete,
     cancelBooking,
   }                                                 = useBookingStore();
@@ -142,7 +149,7 @@ export default function WorkerDashboardPage() {
   const [otpInputs,    setOtpInputs]    = useState({});
   const [otpErrors,    setOtpErrors]    = useState({});
   const [otpVerifying, setOtpVerifying] = useState({});
-  const [statusFilter, setStatusFilter] = useState('pending');
+  const [statusFilter, setStatusFilter] = useState('pending_chat');
 
   const earningsStore        = useEarningsStore();
   const earningsList         = earningsStore.earningsList;
@@ -230,7 +237,7 @@ export default function WorkerDashboardPage() {
 
   // ── Derived stats ──────────────────────────────────────────────────────────
 
-  const pendingCount   = workerBookings.filter((b) => b.status === 'pending').length;
+  const pendingCount   = workerBookings.filter((b) => b.status === 'pending_chat' || b.status === 'pending').length;
   const completedJobs  = useMemo(
     () => workerBookings.filter((b) => b.status === 'completed')
                         .sort((a, b) => new Date(b.updatedAt ?? 0) - new Date(a.updatedAt ?? 0)),
@@ -245,7 +252,11 @@ export default function WorkerDashboardPage() {
 
   const filteredBookings = statusFilter === 'all'
     ? workerBookings
-    : workerBookings.filter((b) => b.status === statusFilter);
+    : workerBookings.filter((b) => {
+        if (statusFilter === 'pending_chat') return b.status === 'pending_chat' || b.status === 'pending';
+        if (statusFilter === 'cancelled_before_payment') return b.status === 'cancelled_before_payment' || b.status === 'cancelled';
+        return b.status === statusFilter;
+      });
 
   const AUTO_VERIFY_AT   = 999;
   const ordersCompleted  = profile?.ordersCompleted ?? 0;
@@ -474,8 +485,14 @@ export default function WorkerDashboardPage() {
           <h2 className="font-bold text-gray-900 mb-3">Booking Requests</h2>
           <div className="flex gap-1 bg-gray-100 rounded-xl p-1">
             {[
-              { id: 'pending',   label: `New (${pendingCount})`  },
-              { id: 'accepted',  label: 'Accepted'               },
+              { id: 'all',                 label: 'All'                    },
+              { id: 'pending_chat',        label: `New (${pendingCount})`  },
+              { id: 'discussing',          label: 'Discussing'             },
+              { id: 'final_price_pending', label: 'Price Pending'          },
+              { id: 'ready_for_payment',   label: 'Awaiting Payment'       },
+              { id: 'paid',                label: 'Paid'                   },
+              { id: 'completed',           label: 'Completed'              },
+              { id: 'cancelled_before_payment', label: 'Cancelled'         },
               { id: 'all',       label: 'All'                    },
             ].map(({ id, label }) => (
               <button
@@ -500,7 +517,7 @@ export default function WorkerDashboardPage() {
           <div className="px-6 py-12 text-center">
             <BookingIcon className="w-10 h-10 text-gray-200 mx-auto mb-3" />
             <p className="font-medium text-gray-500">
-              {statusFilter === 'pending' ? 'No new requests' : `No ${statusFilter} bookings`}
+              {statusFilter === 'pending_chat' || statusFilter === 'pending' ? 'No new requests' : `No ${statusFilter.replace(/_/g, ' ')} bookings`}
             </p>
           </div>
         ) : (
@@ -581,7 +598,7 @@ export default function WorkerDashboardPage() {
                   )}
 
                   {/* Paid — cannot cancel notice */}
-                  {booking.paymentStatus === 'paid' && (
+                  {(booking.paymentStatus === 'paid' || booking.status === 'paid') && (
                     <div className="flex items-center gap-2 px-3 py-2 bg-amber-50
                                     border border-amber-200 rounded-xl">
                       <svg className="w-4 h-4 text-amber-500 shrink-0" fill="none"
@@ -597,7 +614,7 @@ export default function WorkerDashboardPage() {
                     </div>
                   )}
 
-                  {booking.status === 'pending' && (() => {
+                  {(booking.status === 'pending_chat' || booking.status === 'pending') && (() => {
                     const hasActivePaidJob = workerBookings.some(
                       (b) => b.id !== booking.id &&
                              b.paymentStatus === 'paid' &&
@@ -642,7 +659,7 @@ export default function WorkerDashboardPage() {
                     );
                   })()}
 
-                  {booking.status === 'accepted' && booking.paymentStatus === 'paid' && booking.otpStatus !== 'locked' && (
+                  {booking.status === 'paid' && booking.paymentStatus === 'paid' && booking.otpStatus !== 'locked' && (
                     <div className="space-y-2">
                       <p className="text-xs font-semibold text-gray-700">
                         Enter Customer OTP to Complete Job
@@ -705,7 +722,9 @@ export default function WorkerDashboardPage() {
                   )}
 
                   {/* Worker cancel — allowed when accepted but NOT yet readyForPayment */}
-                  {booking.status === 'accepted' &&
+                  {(booking.status === 'discussing' ||
+                    booking.status === 'final_price_pending' ||
+                    booking.status === 'accepted') &&
                    booking.paymentStatus !== 'paid' &&
                    !booking.readyForPayment && (
                     <button
@@ -724,7 +743,7 @@ export default function WorkerDashboardPage() {
                   )}
 
                   {/* Locked state */}
-                  {booking.status === 'accepted' &&
+                  {booking.status === 'paid' &&
                    booking.paymentStatus === 'paid' &&
                    booking.otpStatus === 'locked' && (
                     <div className="px-4 py-3 bg-red-50 border-2 border-red-200 rounded-xl">

@@ -284,7 +284,7 @@ export const useChatStore = create((set, get) => ({
   async acceptPrice({ chatId, self, peer, price }) {
     const { db } = await import('@/lib/firebase/config');
     const {
-      doc, updateDoc, addDoc, collection, Timestamp,
+      doc, getDoc, updateDoc, addDoc, writeBatch, collection, Timestamp,
     } = await import('firebase/firestore');
 
     const now  = Timestamp.now();
@@ -302,8 +302,12 @@ export const useChatStore = create((set, get) => ({
     });
 
     // Customer has confirmed their side — waiting for worker to also confirm
-    await updateDoc(doc(db, 'chats', chatId), {
-      status:            'price_proposed',   // still proposed until worker confirms too
+    const chatSnap2 = await getDoc(doc(db, 'chats', chatId));
+    const bookingId2 = chatSnap2.exists() ? chatSnap2.data().bookingId : null;
+
+    const updateBatch = writeBatch(db);
+    updateBatch.update(doc(db, 'chats', chatId), {
+      status:            'price_proposed',
       confirmedPrice:    price,
       customerConfirmed: true,
       lastMessage:       text,
@@ -311,6 +315,15 @@ export const useChatStore = create((set, get) => ({
       updatedAt:         now,
       [`lastReadAt.${self.uid}`]: now,
     });
+
+    // Update booking status to 'final_price_pending'
+    if (bookingId2) {
+      updateBatch.update(doc(db, 'bookings', bookingId2), {
+        status:    'final_price_pending',
+        updatedAt: now,
+      });
+    }
+    await updateBatch.commit();
   },
 
   // ── Worker: confirm final price (after customer has accepted) ─────────────
@@ -319,7 +332,7 @@ export const useChatStore = create((set, get) => ({
   async confirmFinalPrice({ chatId, self }) {
     const { db } = await import('@/lib/firebase/config');
     const {
-      doc, getDoc, updateDoc, addDoc, collection, Timestamp,
+      doc, getDoc, updateDoc, addDoc, writeBatch, collection, Timestamp,
     } = await import('firebase/firestore');
 
     const chatSnap = await getDoc(doc(db, 'chats', chatId));
@@ -344,7 +357,10 @@ export const useChatStore = create((set, get) => ({
     });
 
     // Both sides now confirmed — mark ready for payment
-    await updateDoc(doc(db, 'chats', chatId), {
+    const bookingIdFinal = chatData.bookingId ?? null;
+    const finalBatch = writeBatch(db);
+
+    finalBatch.update(doc(db, 'chats', chatId), {
       status:          'price_confirmed',
       workerConfirmed: true,
       readyForPayment: true,
@@ -353,6 +369,16 @@ export const useChatStore = create((set, get) => ({
       updatedAt:       now,
       [`lastReadAt.${self.uid}`]: now,
     });
+
+    // Update booking status to 'ready_for_payment'
+    if (bookingIdFinal) {
+      finalBatch.update(doc(db, 'bookings', bookingIdFinal), {
+        status:         'ready_for_payment',
+        confirmedPrice: price,
+        updatedAt:      now,
+      });
+    }
+    await finalBatch.commit();
   },
 
   // ── Mark chat as read ─────────────────────────────────────────────────────
