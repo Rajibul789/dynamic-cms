@@ -54,7 +54,8 @@ export default function BookingModal({ worker, onClose, confirmedPrice = null, o
   const { createBooking, markBookingPaid } = useBookingStore();
   const toast    = useToast((s) => s.show);
 
-  const [step,       setStep]       = useState('form');
+  const [step,          setStep]          = useState('form');
+  const [paymentStatus, setPaymentStatus] = useState(null); // processing|success|failed
   const [submitting, setSubmitting] = useState(false);
   const [bookingId,  setBookingId]  = useState(null);
   const [pricing, setPricing] = useState(null);
@@ -120,6 +121,7 @@ export default function BookingModal({ worker, onClose, confirmedPrice = null, o
       setBookingId(id);
 
       if (PAYMENT_CONFIG.enabled && (pricing?.amountInPaise ?? 0) >= 100) {
+        setPaymentStatus(null);
         setStep('payment');
       } else {
         setStep('success');
@@ -149,15 +151,18 @@ export default function BookingModal({ worker, onClose, confirmedPrice = null, o
         customerEmail: user.email,
         description:   `${worker.categoryName} — ${worker.name}`,
         onSuccess: async ({ paymentId, orderId, signature }) => {
+            setPaymentStatus('processing');
           try {
             await verifyPayment({ paymentId, orderId, signature, bookingId });
             await markBookingPaid(bookingId, paymentId);
+            setPaymentStatus('success');
             setStep('success');
           } catch {
             toast('Payment received but verification failed. Contact support.', 'error');
           }
         },
         onDismiss: () => {
+            setPaymentStatus('failed');
           toast('Payment cancelled. Your booking is saved.', 'info');
           setStep('success');
         },
@@ -421,6 +426,11 @@ export default function BookingModal({ worker, onClose, confirmedPrice = null, o
           )}
 
           {/* ── Payment ─────────────────────────────────────────────── */}
+          {step === 'payment' && paymentStatus && (
+            <div className="px-5 pt-5">
+              <PaymentStatusBanner status={paymentStatus} />
+            </div>
+          )}
           {step === 'payment' && (
             <div className="p-5 space-y-4">
               {/* Worker summary row */}
@@ -536,59 +546,29 @@ export default function BookingModal({ worker, onClose, confirmedPrice = null, o
                               justify-center mx-auto">
                 <CheckIcon className="w-8 h-8 text-green-600" />
               </div>
-              <h3 className="text-xl font-bold text-gray-900">
-                {confirmedPrice ? 'Payment Complete!' : 'Booking Confirmed!'}
-              </h3>
+              <h3 className="text-xl font-bold text-gray-900">Booking Confirmed!</h3>
               <p className="text-gray-500 text-sm leading-relaxed">
-                {confirmedPrice
-                  ? <>Your payment of <strong>{formatPrice(pricing?.finalPrice ?? confirmedPrice)}</strong> was
-                    successful. <strong>{worker.name}</strong>&apos;s contact details are now visible
-                    in your bookings.</>
-                  : <>Your booking request has been sent to{' '}
-                    <strong>{worker.name}</strong>.
-                    Chat with them to discuss details and finalise the price.</>}
+                Your booking request has been sent to{' '}
+                <strong>{worker.name}</strong>.
+                Chat with them to discuss details and finalise the price.
               </p>
-
-              {/* Booking summary */}
               <div className="bg-gray-50 rounded-xl p-4 text-sm text-left space-y-2">
                 {[
                   { label: 'Worker',  value: worker.name         },
                   { label: 'Service', value: worker.categoryName },
                   {
                     label: 'Amount',
+                    /* ← finalPrice, not totalAmount */
                     value: pricing ? formatPrice(pricing.finalPrice) : 'TBD',
                   },
-                  {
-                    label: 'Payment',
-                    value: confirmedPrice ? '✓ Paid' : 'Pending',
-                  },
+                  { label: 'Status',  value: 'Pending acceptance' },
                 ].map(({ label, value }) => (
                   <div key={label} className="flex justify-between">
                     <span className="text-gray-400">{label}</span>
-                    <span className={`font-medium ${label === 'Payment' && confirmedPrice
-                      ? 'text-green-600' : 'text-gray-800'}`}>
-                      {value}
-                    </span>
+                    <span className="font-medium text-gray-800">{value}</span>
                   </div>
                 ))}
               </div>
-
-              {/* Post-payment info for customer */}
-              {confirmedPrice && (
-                <div className="flex items-start gap-3 px-4 py-3 bg-blue-50
-                                border border-blue-200 rounded-xl text-left">
-                  <svg className="w-4 h-4 text-blue-500 shrink-0 mt-0.5" fill="none"
-                       viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <path strokeLinecap="round" strokeLinejoin="round"
-                      d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0
-                         001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z" />
-                  </svg>
-                  <p className="text-blue-700 text-xs leading-relaxed">
-                    {worker.name}&apos;s mobile number is now visible in{' '}
-                    <strong>My Bookings</strong>. The chat remains open for coordination.
-                  </p>
-                </div>
-              )}
             </div>
           )}
         </div>

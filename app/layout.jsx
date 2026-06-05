@@ -1,4 +1,5 @@
 import './globals.css';
+import OfflineDetector from '@/components/shared/OfflineDetector';
 
 export const metadata = {
   title: 'Dynamic CMS',
@@ -8,7 +9,7 @@ export const metadata = {
 export default function RootLayout({ children }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body><OfflineDetector />{children}</body>
     </html>
   );
 }

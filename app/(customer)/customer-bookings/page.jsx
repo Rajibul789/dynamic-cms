@@ -7,6 +7,7 @@ import { useBookingStore }               from '@/store/bookingStore';
 import { useReviewStore }                from '@/store/reviewStore';
 import { useToast }                      from '@/components/shared/Toast';
 import LoadingSpinner                    from '@/components/shared/LoadingSpinner';
+import { BookingCardSkeleton, EmptyState, ConfirmModal } from '@/components/shared/Skeletons';
 import { formatPrice }                   from '@/lib/pricing';
 import { CheckIcon, StarIcon, CloseIcon } from '@/components/icons';
 import ChatModal from '@/components/public/ChatModal';
@@ -135,8 +136,9 @@ export default function CustomerBookingsPage() {
 
   const [filter,       setFilter]       = useState('all');
   const [reviewTarget, setReviewTarget] = useState(null);
-  const [cancellingId, setCancellingId] = useState(null);
-  const [chatWorker,   setChatWorker]   = useState(null);
+  const [cancellingId,  setCancellingId]  = useState(null);
+  const [chatWorker,    setChatWorker]    = useState(null);
+  const [confirmCancel, setConfirmCancel] = useState(null);
 
   useEffect(() => {
     if (user?.uid) subscribeCustomerBookings(user.uid);
@@ -151,7 +153,6 @@ export default function CustomerBookingsPage() {
   }, [customerBookings, filter]);
 
   async function handleCancel(booking) {
-    if (!window.confirm(`Cancel this booking with ${booking.workerName}?`)) return;
     setCancellingId(booking.id);
     try {
       await cancelBooking(booking.id, booking);
@@ -231,25 +232,19 @@ export default function CustomerBookingsPage() {
 
       {/* Loading */}
       {customerBookingsLoading && (
-        <div className="flex justify-center py-16">
-          <LoadingSpinner size="lg" label="Loading bookings…" />
+        <div className="space-y-4">
+          {[1,2,3].map((i) => <BookingCardSkeleton key={i} />)}
         </div>
       )}
 
-      {/* Empty */}
+      {/* Empty state */}
       {!customerBookingsLoading && filtered.length === 0 && (
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-12 text-center">
-          <StarIcon className="w-12 h-12 text-gray-200 mx-auto mb-4" />
-          <p className="font-semibold text-gray-500">
-            {filter === 'all' ? 'No bookings yet' : `No ${filter} bookings`}
-          </p>
-          {filter === 'all' && (
-            <Link href="/services"
-                  className="mt-4 inline-block px-5 py-2.5 bg-blue-600 text-white
-                             font-semibold text-sm rounded-xl hover:bg-blue-700">
-              Find a Worker
-            </Link>
-          )}
+        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm">
+          <EmptyState
+            icon={<StarIcon className="w-8 h-8" />}
+            title={filter === 'all' ? 'No bookings yet' : `No ${filter.replace(/_/g, ' ')} bookings`}
+            message={filter === 'all' ? 'Find a worker and make your first booking!' : 'Try a different filter.'}
+          />
         </div>
       )}
 
@@ -446,7 +441,7 @@ export default function CustomerBookingsPage() {
 
                   {canCancel && (
                     <button
-                      onClick={() => handleCancel(booking)}
+                      onClick={() => setConfirmCancel(booking)}
                       disabled={cancellingId === booking.id}
                       className="px-4 py-2 rounded-xl border border-red-200 text-red-600
                                  text-sm font-medium hover:bg-red-50 transition-colors
@@ -474,6 +469,18 @@ export default function CustomerBookingsPage() {
         <ReviewModal
           booking={reviewTarget}
           onClose={() => setReviewTarget(null)}
+        />
+      )}
+
+      {confirmCancel && (
+        <ConfirmModal
+          title="Cancel Booking?"
+          message={`Cancel booking with ${confirmCancel.workerName}? This cannot be undone.`}
+          confirmLabel="Yes, Cancel"
+          cancelLabel="Keep Booking"
+          loading={cancellingId === confirmCancel.id}
+          onConfirm={async () => { await handleCancel(confirmCancel); setConfirmCancel(null); }}
+          onCancel={() => setConfirmCancel(null)}
         />
       )}
     </div>

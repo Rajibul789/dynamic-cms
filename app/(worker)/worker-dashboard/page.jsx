@@ -8,6 +8,7 @@ import { useBookingStore }              from '@/store/bookingStore';
 import NotificationBell                 from '@/components/public/NotificationBell';
 import ChatModal                         from '@/components/public/ChatModal';
 import LoadingSpinner                   from '@/components/shared/LoadingSpinner';
+import { BookingCardSkeleton, StatsRowSkeleton, WithdrawalItemSkeleton, ConfirmModal } from '@/components/shared/Skeletons';
 import { useEarningsStore }              from '@/store/earningsStore';
 import {
   useWithdrawalStore,
@@ -146,9 +147,11 @@ export default function WorkerDashboardPage() {
   const [toggling,     setToggling]     = useState(false);
   const [actionId,     setActionId]     = useState(null);
   const [chatCustomer, setChatCustomer] = useState(null);
-  const [otpInputs,    setOtpInputs]    = useState({});
-  const [otpErrors,    setOtpErrors]    = useState({});
-  const [otpVerifying, setOtpVerifying] = useState({});
+  const [otpInputs,       setOtpInputs]       = useState({});
+  const [otpErrors,       setOtpErrors]       = useState({});
+  const [otpVerifying,    setOtpVerifying]    = useState({});
+  const [confirmDecline,  setConfirmDecline]  = useState(null);
+  const [confirmCancelWk, setConfirmCancelWk] = useState(null);
   const [statusFilter, setStatusFilter] = useState('pending_chat');
 
   const earningsStore        = useEarningsStore();
@@ -510,8 +513,8 @@ export default function WorkerDashboardPage() {
         </div>
 
         {workerBookingsLoading ? (
-          <div className="flex justify-center py-12">
-            <LoadingSpinner size="md" label="Loading requests…" />
+          <div className="space-y-4">
+            {[1,2,3].map((i) => <BookingCardSkeleton key={i} />)}
           </div>
         ) : filteredBookings.length === 0 ? (
           <div className="px-6 py-12 text-center">
@@ -646,7 +649,7 @@ export default function WorkerDashboardPage() {
                             )}
                           </button>
                           <button
-                            onClick={() => doAction(rejectBooking, booking.id, booking)}
+                            onClick={() => setConfirmDecline(booking)}
                             disabled={isActing}
                             className="flex-1 py-2.5 border-2 border-red-200 text-red-600
                                        text-sm font-semibold rounded-xl hover:bg-red-50
@@ -728,11 +731,7 @@ export default function WorkerDashboardPage() {
                    booking.paymentStatus !== 'paid' &&
                    !booking.readyForPayment && (
                     <button
-                      onClick={() => doAction(
-                        (id, b) => cancelBooking(id, b, 'worker'),
-                        booking.id,
-                        booking,
-                      )}
+                      onClick={() => setConfirmCancelWk(booking)}
                       disabled={isActing}
                       className="w-full py-2.5 border-2 border-red-200 text-red-600
                                  text-sm font-semibold rounded-xl hover:bg-red-50
@@ -823,7 +822,10 @@ export default function WorkerDashboardPage() {
       {/* ── Part 7: Earnings System ──────────────────────────────────────── */}
 
       {/* Balance cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+      {earningsStore.earningsLoading ? (
+        <StatsRowSkeleton count={4} />
+      ) : (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         {[
           { label: 'Available Balance', value: availableBalance,     color: 'emerald', hint: 'Ready to withdraw' },
           { label: 'Pending Withdrawal', value: pendingWithdrawal,   color: 'amber',  hint: 'Being processed'   },
@@ -847,7 +849,8 @@ export default function WorkerDashboardPage() {
             </div>
           );
         })}
-      </div>
+        </div>
+      )}
 
       {/* Locked balance notice */}
       {lockedBalance > 0 && (
@@ -1019,7 +1022,11 @@ export default function WorkerDashboardPage() {
         )}
 
         {/* Withdrawal history */}
-        {withdrawals.length > 0 && (
+        {withdrawalsLoading ? (
+          <div className="space-y-2 mt-2">
+            {[1, 2, 3].map((i) => <WithdrawalItemSkeleton key={i} />)}
+          </div>
+        ) : withdrawals.length > 0 && (
           <div className="border-t border-gray-100 pt-4 space-y-2">
             <p className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-2">
               Withdrawal History
@@ -1304,6 +1311,32 @@ export default function WorkerDashboardPage() {
           </div>
         );
       })()}
+
+      {confirmDecline && (
+        <ConfirmModal
+          title="Decline Request?"
+          message={`Decline the booking from ${confirmDecline.customerName}?`}
+          confirmLabel="Yes, Decline"
+          cancelLabel="Keep"
+          confirmCls="bg-red-600 hover:bg-red-700"
+          loading={actionId === confirmDecline.id}
+          onConfirm={async () => { await doAction(rejectBooking, confirmDecline.id, confirmDecline); setConfirmDecline(null); }}
+          onCancel={() => setConfirmDecline(null)}
+        />
+      )}
+
+      {confirmCancelWk && (
+        <ConfirmModal
+          title="Cancel Booking?"
+          message={`Cancel the booking with ${confirmCancelWk.customerName}? They will be notified.`}
+          confirmLabel="Yes, Cancel"
+          cancelLabel="Keep Booking"
+          confirmCls="bg-red-600 hover:bg-red-700"
+          loading={actionId === confirmCancelWk.id}
+          onConfirm={async () => { await doAction((id, b) => cancelBooking(id, b, 'worker'), confirmCancelWk.id, confirmCancelWk); setConfirmCancelWk(null); }}
+          onCancel={() => setConfirmCancelWk(null)}
+        />
+      )}
 
       {/* Auto-opens after worker accepts a booking */}
       {chatCustomer && (
