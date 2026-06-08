@@ -79,3 +79,72 @@ enum Role {
   superadmin
   editor
 }
+
+model ErrorLog {
+  id         String   @id @default(uuid())
+
+  // ── Spec-required fields ────────────────────────────────────────────────
+  errorType  String   @default("Error")
+  message    String   @db.Text
+  stackTrace String   @db.LongText
+  fileName   String   @default("unknown")
+  route      String   @default("/")
+  timestamp  DateTime @default(now())
+  userId     String   @default("anonymous")
+  role       String   @default("unknown")
+  browser    String   @default("unknown")
+  device     String   @default("unknown")
+
+  // ── Extended fields ──────────────────────────────────────────────────────
+  source     String   @default("unknown")
+  errorCode  String   @default("")
+  viewport   String   @default("?")
+  fn         String   @default("unknown")
+  line       String   @default("?")
+
+  @@index([errorType, timestamp(sort: Desc)])
+  @@index([route,     timestamp(sort: Desc)])
+  @@index([userId,    timestamp(sort: Desc)])
+  @@index([role,      timestamp(sort: Desc)])
+}
+
+model ErrorReport {
+  id              String    @id @default(uuid())
+
+  // ── Error details ──────────────────────────────────────────────────────
+  message         String    @db.Text
+  type            String    @default("Error")
+  code            String    @default("")
+  stack           String    @db.LongText
+  file            String    @default("unknown")
+  line            String    @default("?")
+  fn              String    @default("unknown")
+  componentStack  String    @db.Text
+  source          String    @default("unknown")
+
+  // ── Page context ───────────────────────────────────────────────────────
+  route           String    @default("/")
+  browser         String    @default("unknown")
+  device          String    @default("unknown")
+  screen          String    @default("?")
+  viewport        String    @default("?")
+
+  // ── User context ───────────────────────────────────────────────────────
+  userId          String    @default("anonymous")
+  role            String    @default("unknown")
+
+  // ── Timestamps ─────────────────────────────────────────────────────────
+  errorOccurredAt DateTime
+  reportedAt      DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  // ── Admin workflow ─────────────────────────────────────────────────────
+  status          String    @default("new")   // new | investigating | fixed | closed
+  notes           String    @db.Text          @default("")
+  assignee        String?
+
+  @@index([status, reportedAt(sort: Desc)])
+  @@index([route,  reportedAt(sort: Desc)])
+  @@index([role,   reportedAt(sort: Desc)])
+  @@index([userId, reportedAt(sort: Desc)])
+}

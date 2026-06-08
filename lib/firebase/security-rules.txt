@@ -244,6 +244,36 @@ service cloud.firestore {
       allow delete: if isSuperAdmin();
     }
 
+    // ── errorLogs collection (auto-logged by ErrorProvider) ─────────────────
+    // Written automatically for every detected error — no user action required.
+    // Logs are immutable: once written they cannot be updated.
+    match /errorLogs/{logId} {
+      // Anyone (including public visitors) may CREATE a log entry.
+      // Minimum validation: message must be a non-empty string.
+      allow create: if request.resource.data.message is string
+                    && request.resource.data.message.size() > 0;
+      // Only admins can LIST / GET logs.
+      allow read:   if isAdmin();
+      // Only admins can DELETE old logs (no update — logs are immutable).
+      allow delete: if isAdmin();
+      allow update: if false;
+    }
+
+    // ── errorReports collection ──────────────────────────────────────────────
+    // Users report errors they encounter; only admins can read/manage them.
+    match /errorReports/{reportId} {
+      // Any authenticated user may CREATE a report.
+      // Fields are validated: must include a non-empty message.
+      allow create: if isAuthenticated()
+                    && request.resource.data.message is string
+                    && request.resource.data.message.size() > 0;
+
+      // Only admins can LIST, GET, UPDATE, or DELETE reports.
+      allow read:   if isAdmin();
+      allow update: if isAdmin();
+      allow delete: if isSuperAdmin();
+    }
+
     // ── Default deny ────────────────────────────────────────────────────────
     match /{document=**} {
       allow read, write: if false;

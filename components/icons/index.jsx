@@ -469,3 +469,14 @@ export function SpinnerIcon({ className = 'w-5 h-5' }) {
     </svg>
   );
 }
+export function BugIcon({ className = 'w-5 h-5' }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24"
+         stroke="currentColor" strokeWidth={1.75}>
+      <path strokeLinecap="round" strokeLinejoin="round"
+        d="M12 12c2.21 0 4-1.79 4-4S14.21 4 12 4 8 5.79 8 8s1.79 4 4 4zm0 0c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z" />
+      <path strokeLinecap="round" strokeLinejoin="round"
+        d="M20 9h-2.5M4 9h2.5M20 15h-2.5M4 15h2.5M12 4V2M9 20v1M15 20v1" />
+    </svg>
+  );
+}

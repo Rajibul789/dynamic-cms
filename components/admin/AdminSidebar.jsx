@@ -8,22 +8,23 @@ import {
   DashboardIcon, PageIcon, CategoryIcon, UserIcon,
   WorkerIcon, BookingIcon, MediaIcon, SettingsIcon,
   TrashIcon, ServicesIcon, MenuIcon, CloseIcon,
-  LogoutIcon, AdminIcon, PaymentIcon,
+  LogoutIcon, AdminIcon, PaymentIcon, BugIcon,
 }                                            from '@/components/icons';
 
 // ─── Navigation items ─────────────────────────────────────────────────────────
 
 const NAV_PRIMARY = [
-  { href: '/dashboard',          label: 'Dashboard',    Icon: DashboardIcon, exact: true  },
-  { href: '/pages',              label: 'Pages',         Icon: PageIcon,      exact: false },
-  { href: '/categories',         label: 'Categories',    Icon: CategoryIcon,  exact: false },
-  { href: '/users',              label: 'Users',         Icon: UserIcon,      exact: false },
-  { href: '/workers-admin',      label: 'Workers',       Icon: WorkerIcon,    exact: false },
-  { href: '/bookings',           label: 'Bookings',      Icon: BookingIcon,   exact: false },
-  { href: '/admin-job-requests', label: 'Job Requests',  Icon: ServicesIcon,  exact: false },
-  { href: '/media',              label: 'Media',         Icon: MediaIcon,     exact: false },
-  { href: '/withdrawals',        label: 'Withdrawals',   Icon: PaymentIcon,   exact: false },
-  { href: '/settings',           label: 'Settings',      Icon: SettingsIcon,  exact: false },
+  { href: '/dashboard',          label: 'Dashboard',     Icon: DashboardIcon, exact: true  },
+  { href: '/pages',              label: 'Pages',          Icon: PageIcon,      exact: false },
+  { href: '/categories',         label: 'Categories',     Icon: CategoryIcon,  exact: false },
+  { href: '/users',              label: 'Users',          Icon: UserIcon,      exact: false },
+  { href: '/workers-admin',      label: 'Workers',        Icon: WorkerIcon,    exact: false },
+  { href: '/bookings',           label: 'Bookings',       Icon: BookingIcon,   exact: false },
+  { href: '/admin-job-requests', label: 'Job Requests',   Icon: ServicesIcon,  exact: false },
+  { href: '/media',              label: 'Media',          Icon: MediaIcon,     exact: false },
+  { href: '/withdrawals',        label: 'Withdrawals',    Icon: PaymentIcon,   exact: false },
+  { href: '/error-center',       label: 'Error Center',   Icon: BugIcon,       exact: false },
+  { href: '/settings',           label: 'Settings',       Icon: SettingsIcon,  exact: false },
 ];
 
 const NAV_SECONDARY = [

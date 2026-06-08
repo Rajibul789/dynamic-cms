@@ -8,9 +8,106 @@ import { settingsSchema }                   from '@/lib/validators/schemas';
 import LoadingSpinner                       from '@/components/shared/LoadingSpinner';
 import {
   SettingsIcon, SpinnerIcon, CheckIcon, GlobeIcon,
-  PaymentIcon, WarningIcon, InfoIcon,
+  PaymentIcon, WarningIcon, InfoIcon, BugIcon,
 }                                           from '@/components/icons';
 import { invalidatePricingCache }          from '@/lib/pricing';
+
+// ─── Developer Tools — Error Reveal toggle ────────────────────────────────────
+// Reads/writes localStorage key `hys_error_reveal`.
+// Synced with the global ErrorProvider panel toggle.
+
+function DevToolsSection() {
+  const [revealOn, setRevealOn] = useState(true);
+  const toast = useToast((s) => s.show);
+
+  // Read from localStorage on mount
+  useEffect(() => {
+    try {
+      const v = localStorage.getItem('hys_error_reveal');
+      setRevealOn(v === null ? true : v !== 'false');
+    } catch { /* default true */ }
+  }, []);
+
+  function handleToggle(val) {
+    setRevealOn(val);
+    try {
+      localStorage.setItem('hys_error_reveal', String(val));
+      toast(
+        val
+          ? 'Error Reveal ON — technical details visible in the panel.'
+          : 'Error Reveal OFF — professional error page will be shown to users.',
+        'success',
+      );
+    } catch {
+      toast('Could not save setting.', 'error');
+    }
+  }
+
+  return (
+    <div className="bg-admin-card border border-admin-border rounded-2xl p-6 space-y-5">
+      {/* Section header */}
+      <div className="flex items-center gap-3">
+        <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+          style={{ background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.2)' }}>
+          <BugIcon className="w-4 h-4 text-red-400" />
+        </div>
+        <div>
+          <h2 className="text-admin-text font-bold text-base">Developer Tools</h2>
+          <p className="text-admin-muted text-xs">Debugging and error visibility settings</p>
+        </div>
+      </div>
+
+      {/* Error Reveal row */}
+      <div className="flex items-start justify-between gap-4 p-4 rounded-xl"
+        style={{ background: 'var(--admin-bg, rgba(9,9,11,0.5))', border: '1px solid rgba(255,255,255,0.05)' }}>
+        <div className="flex-1 min-w-0">
+          <p className="text-admin-text text-sm font-semibold">Error Reveal System</p>
+          <p className="text-admin-muted text-xs mt-0.5 leading-relaxed">
+            <strong className="text-admin-text">ON</strong> — floating developer panel shows full error details
+            (type, file, function, route, stack trace, user context).<br />
+            <strong className="text-admin-text">OFF</strong> — clean &ldquo;Something went wrong&rdquo; page is shown
+            without exposing technical details.
+          </p>
+          <p className="text-xs mt-2 font-mono" style={{ color: '#52525b' }}>
+            Stored in <code>localStorage.hys_error_reveal</code> · applies immediately · per-browser
+          </p>
+        </div>
+
+        {/* Toggle */}
+        <button
+          type="button"
+          onClick={() => handleToggle(!revealOn)}
+          className="relative shrink-0 mt-0.5"
+          aria-label={`Error Reveal ${revealOn ? 'ON' : 'OFF'}`}
+          title={`Click to turn ${revealOn ? 'off' : 'on'}`}
+        >
+          <span
+            className="block w-12 h-6 rounded-full transition-colors duration-200"
+            style={{ background: revealOn ? '#dc2626' : 'rgba(63,63,70,0.6)' }}
+          />
+          <span
+            className="absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform duration-200"
+            style={{ transform: revealOn ? 'translateX(24px)' : 'translateX(0)' }}
+          />
+        </button>
+      </div>
+
+      {/* State indicator */}
+      <div className="flex items-center gap-2 text-xs"
+        style={{ color: revealOn ? '#f87171' : '#71717a' }}>
+        <span className={`w-1.5 h-1.5 rounded-full ${revealOn ? 'bg-red-500 animate-pulse' : 'bg-zinc-600'}`} />
+        Error Reveal is currently{' '}
+        <strong className={revealOn ? 'text-red-400' : 'text-zinc-500'}>
+          {revealOn ? 'ENABLED' : 'DISABLED'}
+        </strong>
+        {' '}on this browser.
+        <a href="/error-center" className="ml-2 text-indigo-400 hover:underline font-semibold">
+          View Error Center →
+        </a>
+      </div>
+    </div>
+  );
+}
 
 const MODE = process.env.NEXT_PUBLIC_BACKEND_MODE;
 
@@ -796,6 +893,9 @@ export default function SettingsPage() {
             </p>
           </div>
         </div>
+
+        {/* ── 8. Developer Tools ───────────────────────────────────────────── */}
+        <DevToolsSection />
 
         {/* ── Save ─────────────────────────────────────────────────────────── */}
         <div className="flex items-center justify-end gap-3 pt-2">
