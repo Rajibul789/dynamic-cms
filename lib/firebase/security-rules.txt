@@ -42,13 +42,21 @@ service cloud.firestore {
     // ── workers collection ───────────────────────────────────────────────────
     // FIX: Allow public list read of workers (needed for subscribePublicWorkers).
     // Individual doc reads still require isAvailable==true for non-owners.
+    // FIX (Part 6): Allow any authenticated user to update ONLY rating/reviewCount/
+    // updatedAt fields — required so customers can submit reviews that update the
+    // worker's average rating via reviewStore.submitReview → runTransaction.
     match /workers/{workerId} {
       allow list:   if true;
       allow get:    if resource.data.isAvailable == true
                     || isOwner(workerId)
                     || isAdmin();
       allow create: if isOwner(workerId) || isAdmin();
-      allow update: if isOwner(workerId) || isAdmin();
+      allow update: if isOwner(workerId)
+                    || isAdmin()
+                    || (isAuthenticated()
+                        && request.resource.data.diff(resource.data)
+                             .affectedKeys()
+                             .hasOnly(['rating', 'reviewCount', 'updatedAt']));
       allow delete: if isSuperAdmin();
     }
 
@@ -78,7 +86,13 @@ service cloud.firestore {
 
     // ── settings collection ──────────────────────────────────────────────────
     match /settings/{docId} {
-      allow read:  if isAdmin() || docId == 'global';
+      // FIX (Part 6): withdrawalStore.loadProcessingFee reads settings/platform
+      // to get the worker withdrawal fee percentage. Workers are authenticated
+      // but not admins — the old rule blocked them. Allow authenticated users
+      // to read the 'platform' document (contains only fee settings, no secrets).
+      allow read:  if isAdmin()
+                   || docId == 'global'
+                   || (docId == 'platform' && isAuthenticated());
       allow write: if isAdmin();
     }
 
@@ -161,9 +175,16 @@ service cloud.firestore {
     // doc to avoid the get() call on every message read/write, which was
     // causing permission errors when the chat doc was being created.
     match /chats/{chatId} {
+      // ── FIX (Part 6) ──────────────────────────────────────────────────────
+      // ROOT CAUSE of errors 2, 3, 4, 6:
+      // Old rule used resource.data.customerId / workerId. When the chat doc
+      // does NOT yet exist (e.g. first getDoc in initBookingChat), Firestore
+      // evaluates resource as null → resource.data throws → permission denied.
+      //
+      // FIX: chatId = [uid1,uid2].sort().join('_') — it always contains both
+      // participant UIDs. Matching against it works for non-existent docs too.
       allow read:   if isAuthenticated() && (
-                      resource.data.customerId == request.auth.uid ||
-                      resource.data.workerId   == request.auth.uid ||
+                      chatId.matches('.*' + request.auth.uid + '.*') ||
                       isAdmin()
                     );
       allow create: if isAuthenticated() && (
@@ -171,8 +192,7 @@ service cloud.firestore {
                       request.resource.data.workerId   == request.auth.uid
                     );
       allow update: if isAuthenticated() && (
-                      resource.data.customerId == request.auth.uid ||
-                      resource.data.workerId   == request.auth.uid ||
+                      chatId.matches('.*' + request.auth.uid + '.*') ||
                       isAdmin()
                     );
       allow delete: if isSuperAdmin();
