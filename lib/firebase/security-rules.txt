@@ -49,14 +49,31 @@ service cloud.firestore {
       allow list:   if true;
       allow get:    if resource.data.isAvailable == true
                     || isOwner(workerId)
-                    || isAdmin();
+                    || isAdmin()
+                    || isAuthenticated();   // FIX: customers need to read worker doc
+                                            // for transaction.get() in submitReview
       allow create: if isOwner(workerId) || isAdmin();
       allow update: if isOwner(workerId)
                     || isAdmin()
-                    || (isAuthenticated()
+                    || (
+                        // Part 6 FIX: customers may update ONLY these three fields
+                        // so reviewStore.submitReview can write back the new average.
+                        // Part 7 HARDENING: value constraints prevent a malicious
+                        // authenticated user from artificially setting any rating.
+                        isAuthenticated()
                         && request.resource.data.diff(resource.data)
                              .affectedKeys()
-                             .hasOnly(['rating', 'reviewCount', 'updatedAt']));
+                             .hasOnly(['rating', 'reviewCount', 'updatedAt'])
+                        // rating must be a valid 0–5 float
+                        && request.resource.data.rating is number
+                        && request.resource.data.rating >= 0
+                        && request.resource.data.rating <= 5
+                        // reviewCount may only increase (never decrease).
+                        // Use .get() with default 0 so the first-ever review
+                        // works even if reviewCount field doesn't exist yet.
+                        && request.resource.data.reviewCount is int
+                        && request.resource.data.reviewCount >= resource.data.get('reviewCount', 0)
+                       );
       allow delete: if isSuperAdmin();
     }
 

@@ -39,6 +39,8 @@ const ADMIN_PREFIXES = [
   '/workers-admin',
   '/bookings',
   '/admin-job-requests',
+  '/withdrawals',    // Part 7 FIX: was missing — admin withdrawals page unprotected
+  '/error-center',   // Part 7 FIX: was missing — admin Error Center page unprotected
 ];
 
 const CUSTOMER_PREFIXES = [
@@ -179,6 +181,8 @@ export const config = {
     '/workers-admin/:path*',
     '/bookings/:path*',
     '/admin-job-requests/:path*',
+    '/withdrawals/:path*',       // Part 7 FIX: was missing from matcher
+    '/error-center/:path*',      // Part 7 FIX: was missing from matcher
     // Customer routes
     '/customer-dashboard/:path*',
     '/customer-bookings/:path*',

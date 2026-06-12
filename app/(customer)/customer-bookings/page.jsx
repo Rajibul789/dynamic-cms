@@ -38,11 +38,29 @@ function ReviewModal({ booking, onClose, onSubmit }) {
   const [saving,  setSaving]  = useState(false);
   const [hovered, setHovered] = useState(0);
 
+  // ── BUG FIX (Part 6 — Error 1) ─────────────────────────────────────────
+  // ROOT CAUSE of "TypeError: a is not a function" (appeared twice):
+  //
+  // OCCURRENCE 1: ReviewModal was rendered WITHOUT the `onSubmit` prop.
+  //   ReviewModal.handleSubmit calls `await onSubmit({...})` but onSubmit
+  //   was undefined → TypeError: undefined is not a function (minified: "a").
+  //
+  // OCCURRENCE 2: handleReview re-throws after showing the error toast.
+  //   handleSubmit had no catch block, so the re-thrown FirebaseError became
+  //   an unhandled promise rejection → second "TypeError: a is not a function"
+  //   in the console.
+  //
+  // FIX: (a) pass onSubmit={handleReview} and (b) add catch to handleSubmit.
+  // ─────────────────────────────────────────────────────────────────────────
   async function handleSubmit() {
     setSaving(true);
     try {
       await onSubmit({ bookingId: booking.id, rating, comment });
       onClose();
+    } catch {
+      // Error is already handled in onSubmit (toast was shown by handleReview).
+      // Silently swallow here to prevent an unhandled promise rejection which
+      // was showing as the second "TypeError: a is not a function" in console.
     } finally {
       setSaving(false);
     }
@@ -464,11 +482,12 @@ export default function CustomerBookingsPage() {
         />
       )}
 
-      {/* Standalone ReviewModal */}
+      {/* Standalone ReviewModal — onSubmit wired to handleReview (was missing, caused TypeError) */}
       {reviewTarget && (
         <ReviewModal
           booking={reviewTarget}
           onClose={() => setReviewTarget(null)}
+          onSubmit={handleReview}
         />
       )}
 
