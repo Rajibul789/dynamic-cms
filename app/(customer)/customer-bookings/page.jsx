@@ -417,7 +417,19 @@ export default function CustomerBookingsPage() {
                     View Worker
                   </Link>
 
-                  {(booking.status === 'pending' || booking.status === 'accepted') && (
+                  {/* ── Persistent Chat button ────────────────────────────────
+                       FIX (Part 3 — mirrors Part 2 worker-side fix):
+                       Old condition only matched legacy aliases 'pending' /
+                       'accepted'. The direct-chat booking lifecycle
+                       (pending_chat → discussing → final_price_pending →
+                       ready_for_payment → paid) was NOT covered, so the button
+                       disappeared the moment a real conversation got underway —
+                       even though the chat document already exists via
+                       initBookingChat. Customer still had access via /chats,
+                       but lost the convenient in-booking shortcut. */}
+                  {['pending_chat', 'discussing', 'final_price_pending',
+                    'ready_for_payment', 'paid',
+                    'pending', 'accepted'].includes(booking.status) && (
                     <button
                       onClick={() => setChatWorker({
                         uid:             booking.workerId,

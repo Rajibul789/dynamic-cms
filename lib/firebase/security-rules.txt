@@ -192,16 +192,24 @@ service cloud.firestore {
     // doc to avoid the get() call on every message read/write, which was
     // causing permission errors when the chat doc was being created.
     match /chats/{chatId} {
-      // ── FIX (Part 6) ──────────────────────────────────────────────────────
-      // ROOT CAUSE of errors 2, 3, 4, 6:
-      // Old rule used resource.data.customerId / workerId. When the chat doc
-      // does NOT yet exist (e.g. first getDoc in initBookingChat), Firestore
-      // evaluates resource as null → resource.data throws → permission denied.
-      //
-      // FIX: chatId = [uid1,uid2].sort().join('_') — it always contains both
-      // participant UIDs. Matching against it works for non-existent docs too.
-      allow read:   if isAuthenticated() && (
+      // ── FIX (Part 6) — single-doc reads ───────────────────────────────────
+      // chatId = [uid1,uid2].sort().join('_') so it always contains both UIDs.
+      // chatId.matches() works for getDoc / onSnapshot to a specific doc ID,
+      // AND handles non-existent documents (resource is null when doc absent).
+      allow get:    if isAuthenticated() && (
                       chatId.matches('.*' + request.auth.uid + '.*') ||
+                      isAdmin()
+                    );
+
+      // ── FIX (Part 2 — Worker Chat Flow) — collection queries ──────────────
+      // subscribeChats runs: query(collection(db,'chats'), where('workerId','==',uid),
+      //   orderBy('lastMessageAt','desc'))
+      // For LIST operations Firestore cannot prove chatId.matches() from a
+      // where-field constraint — it needs a rule based on document field values.
+      // Documents in a list result always exist, so resource.data is safe here.
+      allow list:   if isAuthenticated() && (
+                      resource.data.workerId   == request.auth.uid ||
+                      resource.data.customerId == request.auth.uid ||
                       isAdmin()
                     );
       allow create: if isAuthenticated() && (

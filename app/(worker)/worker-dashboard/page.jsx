@@ -315,7 +315,9 @@ export default function WorkerDashboardPage() {
                          ${profile.isAvailable
                            ? 'bg-green-50 border-green-300'
                            : 'bg-gray-50 border-gray-200'}`}>
-          <div className="flex items-center justify-between gap-4">
+          {/* FIXED: flex-col on mobile prevents button overflowing the card boundary.
+               On sm+ breakpoint it reverts to the original side-by-side layout. */}
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-4">
               <div className={`w-12 h-12 rounded-2xl flex items-center justify-center
                                shrink-0 transition-all
@@ -341,8 +343,8 @@ export default function WorkerDashboardPage() {
             <button
               onClick={handleAvailability}
               disabled={toggling}
-              className={`flex items-center gap-3 px-5 py-3 rounded-2xl font-bold
-                          text-sm transition-all shrink-0 disabled:opacity-60
+              className={`flex items-center justify-center gap-3 px-5 py-3 rounded-2xl font-bold
+                          text-sm transition-all w-full sm:w-auto sm:shrink-0 disabled:opacity-60
                           ${profile.isAvailable
                             ? 'bg-green-500 hover:bg-green-600 text-white shadow-md shadow-green-200'
                             : 'bg-gray-300 hover:bg-gray-400 text-gray-700'}`}
@@ -353,7 +355,7 @@ export default function WorkerDashboardPage() {
                                   transition-transform
                                   ${profile.isAvailable ? 'translate-x-5' : 'translate-x-0.5'}`} />
               </span>
-              <span className="min-w-[80px] text-center">
+              <span>
                 {toggling ? 'Updating…' : profile.isAvailable ? 'Turn Off' : 'Turn On'}
               </span>
             </button>
@@ -486,22 +488,29 @@ export default function WorkerDashboardPage() {
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
         <div className="px-6 py-4 border-b border-gray-100">
           <h2 className="font-bold text-gray-900 mb-3">Booking Requests</h2>
-          <div className="flex gap-1 bg-gray-100 rounded-xl p-1">
+          {/* FIXED: scrollable tabs — hidden scrollbar, no flex-1, whitespace-nowrap
+               prevents "Awaiting Payment" / "Price Pending" from overflowing on mobile.
+               Duplicate 'all' entry removed (was causing React key conflict). */}
+          <div className="flex gap-1 bg-gray-100 rounded-xl p-1
+                          overflow-x-auto
+                          [&::-webkit-scrollbar]:hidden
+                          [-ms-overflow-style:none]
+                          [scrollbar-width:none]">
             {[
-              { id: 'all',                 label: 'All'                    },
-              { id: 'pending_chat',        label: `New (${pendingCount})`  },
-              { id: 'discussing',          label: 'Discussing'             },
-              { id: 'final_price_pending', label: 'Price Pending'          },
-              { id: 'ready_for_payment',   label: 'Awaiting Payment'       },
-              { id: 'paid',                label: 'Paid'                   },
-              { id: 'completed',           label: 'Completed'              },
-              { id: 'cancelled_before_payment', label: 'Cancelled'         },
-              { id: 'all',       label: 'All'                    },
+              { id: 'all',                      label: 'All'                   },
+              { id: 'pending_chat',              label: `New (${pendingCount})` },
+              { id: 'discussing',               label: 'Discussing'            },
+              { id: 'final_price_pending',      label: 'Price Pending'         },
+              { id: 'ready_for_payment',        label: 'Awaiting Payment'      },
+              { id: 'paid',                     label: 'Paid'                  },
+              { id: 'completed',                label: 'Completed'             },
+              { id: 'cancelled_before_payment', label: 'Cancelled'             },
             ].map(({ id, label }) => (
               <button
                 key={id}
                 onClick={() => setStatusFilter(id)}
-                className={`flex-1 py-1.5 rounded-lg text-xs font-semibold transition-colors
+                className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold
+                            whitespace-nowrap transition-colors
                             ${statusFilter === id
                               ? 'bg-white text-gray-900 shadow-sm'
                               : 'text-gray-500 hover:text-gray-700'}`}
@@ -722,6 +731,35 @@ export default function WorkerDashboardPage() {
                         </p>
                       )}
                     </div>
+                  )}
+
+                  {/* ── Persistent Chat button ────────────────────────────────
+                       ROOT CAUSE FIX (Part 2): Chat was only opened once on
+                       booking acceptance. After navigating away, there was no
+                       way to reopen the conversation. Now always visible for
+                       any accepted / active booking status. */}
+                  {['discussing', 'final_price_pending', 'ready_for_payment',
+                    'paid', 'accepted'].includes(booking.status) && (
+                    <button
+                      onClick={() => setChatCustomer({
+                        uid:             booking.customerId,
+                        id:              booking.customerId,
+                        name:            booking.customerName ?? 'Customer',
+                        categoryName:    booking.categoryName ?? '',
+                        profileImageUrl: '',
+                      })}
+                      className="w-full py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700
+                                 text-sm font-semibold rounded-xl border border-blue-200
+                                 transition-colors flex items-center justify-center gap-2"
+                    >
+                      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24"
+                           stroke="currentColor" strokeWidth={2}>
+                        <path strokeLinecap="round" strokeLinejoin="round"
+                          d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0
+                             012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
+                      </svg>
+                      Chat with Customer
+                    </button>
                   )}
 
                   {/* Worker cancel — allowed when accepted but NOT yet readyForPayment */}
