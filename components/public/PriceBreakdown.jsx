@@ -2,12 +2,12 @@
 
 import { useState } from 'react';
 import { ChevronDownIcon, InfoIcon } from '@/components/icons';
-import { formatPrice }               from '@/lib/pricing';
+import { formatPrice, getFeeRows }    from '@/lib/pricing';
 
 /**
  * Displays pricing in two modes:
  * - Collapsed: shows FINAL_PRICE prominently
- * - Expanded:  shows full breakdown (worker fee + platform fee + GST = final)
+ * - Expanded:  shows full breakdown (worker fee + platform fee [+ GST] = final)
  *
  * @param {{
  *   basePrice:       number,
@@ -16,6 +16,7 @@ import { formatPrice }               from '@/lib/pricing';
  *   gstAmount:       number,
  *   gstPercent:      number,
  *   finalPrice:      number,
+ *   gstModeEnabled?: boolean,   — Part 6: show GST breakdown rows + wording
  *   showExpanded?:   boolean,   — start expanded
  *   compact?:        boolean,   — smaller layout
  * }} props
@@ -27,10 +28,17 @@ export default function PriceBreakdown({
   gstAmount,
   gstPercent,
   finalPrice,
-  showExpanded = false,
-  compact      = false,
+  gstModeEnabled = false,
+  showExpanded   = false,
+  compact        = false,
 }) {
   const [expanded, setExpanded] = useState(showExpanded);
+
+  // Part 6: fee row(s) adapt to GST Mode — see lib/pricing.js getFeeRows()
+  const feeRows = getFeeRows(
+    { platformFee, platformPercent, gstAmount, gstPercent },
+    gstModeEnabled,
+  );
 
   const rows = [
     {
@@ -39,18 +47,12 @@ export default function PriceBreakdown({
       hint:  'Base amount the worker receives',
       cls:   'text-gray-700',
     },
-    {
-      label: `Platform fee (${platformPercent}%)`,
-      value: `+${formatPrice(platformFee)}`,
-      hint:  'Service platform commission',
-      cls:   'text-gray-500',
-    },
-    {
-      label: `GST on platform fee (${gstPercent}%)`,
-      value: `+${formatPrice(gstAmount)}`,
-      hint:  `Applied on platform fee only (not on worker earnings)`,
-      cls:   'text-gray-500',
-    },
+    ...feeRows.map(({ label, value, hint }) => ({
+      label,
+      value: `+${formatPrice(value)}`,
+      hint,
+      cls: 'text-gray-500',
+    })),
   ];
 
   if (compact) {
@@ -147,7 +149,9 @@ export default function PriceBreakdown({
           <div className="flex justify-between items-center pt-3 border-t border-gray-200">
             <div>
               <p className="font-bold text-gray-900">Customer pays</p>
-              <p className="text-xs text-gray-400">Inclusive of all taxes and fees</p>
+              <p className="text-xs text-gray-400">
+                {gstModeEnabled ? 'Inclusive of all taxes and fees' : 'Inclusive of all charges'}
+              </p>
             </div>
             <p className="text-2xl font-extrabold text-blue-600">
               {formatPrice(finalPrice)}
@@ -159,7 +163,9 @@ export default function PriceBreakdown({
             <div className="w-2 h-2 rounded-full bg-green-400" />
             <p className="text-xs text-gray-400">
               Worker receives <strong className="text-gray-600">{formatPrice(basePrice)}</strong> directly.
-              Platform fee + GST on platform fee are collected by the platform.
+              {gstModeEnabled
+                ? ' Platform fee + GST on platform fee are collected by the platform.'
+                : ' A platform fee is collected by the platform.'}
             </p>
           </div>
         </div>

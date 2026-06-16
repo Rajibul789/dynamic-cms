@@ -1,6 +1,6 @@
 'use client';
 
-import { useState }                   from 'react';
+import { useState, useEffect }       from 'react';
 import { useForm }                    from 'react-hook-form';
 import { zodResolver }                from '@hookform/resolvers/zod';
 import { z }                          from 'zod';
@@ -8,6 +8,7 @@ import { useJobRequestStore }         from '@/store/jobRequestStore';
 import { usePublicAuthStore }         from '@/store/publicAuthStore';
 import { useToast }                   from '@/components/shared/Toast';
 import { createNotification }         from '@/lib/notifications';
+import { getPricingRates }            from '@/lib/pricing';
 import {
   CloseIcon, ArrowRightIcon, SpinnerIcon,
   CalendarIcon, LocationIcon, BookingIcon,
@@ -42,6 +43,12 @@ export default function JobRequestModal({
 
   const [submitting, setSubmitting] = useState(false);
   const [step,       setStep]       = useState('form'); // form | success
+
+  // Part 6 — Admin GST Mode System: controls whether the info box mentions GST.
+  const [gstModeEnabled, setGstModeEnabled] = useState(false);
+  useEffect(() => {
+    getPricingRates().then((rates) => setGstModeEnabled(rates.gstModeEnabled));
+  }, []);
 
   const {
     register, handleSubmit, watch, setValue,
@@ -287,8 +294,10 @@ export default function JobRequestModal({
                     d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z" />
                 </svg>
                 <p className="text-amber-800 text-xs leading-relaxed">
-                  All quoted prices are final, inclusive of platform fee and GST.
-                  You only pay after accepting a quote.
+                  {gstModeEnabled
+                    ? 'All quoted prices are final, inclusive of platform fee and GST.'
+                    : 'All quoted prices are final, inclusive of platform fee.'}
+                  {' '}You only pay after accepting a quote.
                 </p>
               </div>
             </form>

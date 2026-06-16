@@ -19,7 +19,7 @@ import {
   WITHDRAWAL_STEP,
 }                                        from '@/store/withdrawalStore';
 import { useToast }                     from '@/components/shared/Toast';
-import { formatPrice }                  from '@/lib/pricing';
+import { formatPrice, getPricingRates } from '@/lib/pricing';
 import {
   BookingIcon, ServicesIcon, ArrowRightIcon,
   CheckIcon, LogoutIcon, EditIcon,
@@ -146,6 +146,12 @@ export default function WorkerDashboardPage() {
   const [loading,      setLoading]      = useState(true);
   const [toggling,     setToggling]     = useState(false);
   const [actionId,     setActionId]     = useState(null);
+
+  // Part 6 — Admin GST Mode System: controls "incl. GST" wording on withdrawal breakdown.
+  const [gstModeEnabled, setGstModeEnabled] = useState(false);
+  useEffect(() => {
+    getPricingRates().then((rates) => setGstModeEnabled(rates.gstModeEnabled));
+  }, []);
   const [chatCustomer, setChatCustomer] = useState(null);
   const [otpInputs,       setOtpInputs]       = useState({});
   const [otpErrors,       setOtpErrors]       = useState({});
@@ -1202,8 +1208,13 @@ export default function WorkerDashboardPage() {
                       Breakdown
                     </p>
                     {[
-                      { label: 'Withdrawal amount',                         value: formatPrice(breakdown.withdrawalAmount) },
-                      { label: `Processing fee (${breakdown.feePercent}%, incl. GST)`, value: `−${formatPrice(breakdown.processingFee)}` },
+                      { label: 'Withdrawal amount', value: formatPrice(breakdown.withdrawalAmount) },
+                      {
+                        label: gstModeEnabled
+                          ? `Processing fee (${breakdown.feePercent}%, incl. GST)`
+                          : `Processing fee (${breakdown.feePercent}%)`,
+                        value: `−${formatPrice(breakdown.processingFee)}`,
+                      },
                     ].map(({ label, value }) => (
                       <div key={label} className="flex justify-between text-sm text-gray-600">
                         <span>{label}</span><span>{value}</span>

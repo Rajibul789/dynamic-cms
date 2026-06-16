@@ -10,7 +10,7 @@ import {
   SettingsIcon, SpinnerIcon, CheckIcon, GlobeIcon,
   PaymentIcon, WarningIcon, InfoIcon, BugIcon,
 }                                           from '@/components/icons';
-import { invalidatePricingCache }          from '@/lib/pricing';
+import { invalidatePricingCache, getFeeRows } from '@/lib/pricing';
 
 // ─── Developer Tools — Error Reveal toggle ────────────────────────────────────
 // Reads/writes localStorage key `hys_error_reveal`.
@@ -158,6 +158,7 @@ async function saveSettings(data) {
       platformFeeType:      data.platformFeeType      ?? 'percent',
       platformFixed:        data.platformFixed        ?? 0,
       gstPercent:           data.gstPercent           ?? 18,
+      gstModeEnabled:       data.gstModeEnabled       ?? false,
       maintenanceMode:      data.maintenanceMode      ?? false,
       maintenanceMessage:   data.maintenanceMessage   ?? '',
       estimatedReturn:      data.estimatedReturn      ?? '',
@@ -173,6 +174,7 @@ async function saveSettings(data) {
       platformFixed:   data.platformFixed      ?? 0,
       withdrawalFee:   data.withdrawalFee      ?? 11,
       gstPercent:      data.gstPercent         ?? 18,
+      gstModeEnabled:  data.gstModeEnabled     ?? false,
       updatedAt:       Timestamp.now(),
     });
     // Invalidate client-side pricing cache so new fee rates apply immediately
@@ -280,6 +282,7 @@ export default function SettingsPage() {
     platformFeeType:      'percent',
     platformFixed:        0,
     gstPercent:           18,
+    gstModeEnabled:       false,
     maintenanceMode:      false,
     maintenanceMessage:   'We are performing scheduled maintenance. Please check back soon.',
     estimatedReturn:      '',
@@ -300,6 +303,7 @@ export default function SettingsPage() {
   const platformFeeType    = watch('platformFeeType');
   const platformFixed      = watch('platformFixed') ?? 0;
   const gstPercent         = watch('gstPercent');
+  const gstModeEnabled     = watch('gstModeEnabled');
   const maintenanceMode    = watch('maintenanceMode');
 
   const loadSettings = useCallback(async () => {
@@ -327,6 +331,7 @@ export default function SettingsPage() {
           platformFeeType:      data.platformFeeType      ?? 'percent',
           platformFixed:        data.platformFixed        ?? 0,
           gstPercent:           data.gstPercent           ?? 18,
+          gstModeEnabled:       data.gstModeEnabled       ?? false,
           maintenanceMode:      data.maintenanceMode      ?? false,
           maintenanceMessage:   data.maintenanceMessage   ?? DEFAULTS.maintenanceMessage,
           estimatedReturn:      data.estimatedReturn      ?? '',
@@ -565,6 +570,47 @@ export default function SettingsPage() {
             </p>
           </div>
 
+          {/* ── Enable GST Mode toggle (Part 6) ─────────────────────────────
+               Controls whether GST/CGST/SGST/IGST terminology and breakdown
+               rows are shown to customers/workers platform-wide. The rate
+               below (GST %) and gstAmount are ALWAYS calculated and stored
+               regardless of this setting — only display labels change. */}
+          <div className="flex items-start justify-between gap-4 p-4 rounded-xl
+                          bg-admin-bg border border-admin-border">
+            <div className="flex-1 min-w-0">
+              <p className="text-admin-text text-sm font-semibold">Enable GST Mode</p>
+              <p className="text-admin-muted text-xs mt-0.5 leading-relaxed">
+                <strong className="text-admin-text">ON</strong> — customers and workers see a full
+                GST breakdown (Base Amount, GST %, GST Amount, Final Amount) across checkout,
+                bookings, invoices, earnings, and withdrawals.<br />
+                <strong className="text-admin-text">OFF</strong> — GST/tax wording is hidden;
+                the platform fee and GST amount are combined into a single
+                &ldquo;Platform Fee&rdquo; line, and only the final payable amount is shown.
+              </p>
+              <p className="text-xs mt-2 font-mono text-admin-muted/60">
+                The GST % rate below is always stored and used in calculations,
+                even when OFF.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setValue('gstModeEnabled', !gstModeEnabled, { shouldDirty: true })}
+              className="relative shrink-0 mt-0.5"
+              aria-label={`GST Mode ${gstModeEnabled ? 'ON' : 'OFF'}`}
+              title={`Click to turn ${gstModeEnabled ? 'off' : 'on'}`}
+            >
+              <span
+                className="block w-12 h-6 rounded-full transition-colors duration-200"
+                style={{ background: gstModeEnabled ? '#3b82f6' : 'rgba(63,63,70,0.6)' }}
+              />
+              <span
+                className="absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform duration-200"
+                style={{ transform: gstModeEnabled ? 'translateX(24px)' : 'translateX(0)' }}
+              />
+            </button>
+          </div>
+
           {/* Formula */}
           <div className="bg-admin-bg border border-admin-border rounded-xl p-4 text-xs
                           font-mono text-admin-muted space-y-1">
@@ -656,6 +702,11 @@ export default function SettingsPage() {
               {errors.gstPercent && (
                 <p className="mt-1 text-xs text-red-400">{errors.gstPercent.message}</p>
               )}
+              <p className="mt-1 text-xs text-admin-muted/60">
+                {gstModeEnabled
+                  ? 'Shown to customers as "GST on platform fee".'
+                  : 'Stored and applied, but not shown to customers (GST Mode is OFF).'}
+              </p>
             </div>
           </div>
 
@@ -666,9 +717,22 @@ export default function SettingsPage() {
             </p>
             <div className="space-y-1.5">
               {[
-                { label: 'Worker receives',              value: '₹1,000',                             cls: 'text-admin-text' },
-                { label: platformFeeType === 'fixed' ? `Platform fee (fixed ₹${platformFixed})` : `Platform fee (${platformFeePercent ?? 10}%)`, value: `+₹${previewPf.toLocaleString('en-IN')}`, cls: 'text-admin-muted' },
-                { label: `GST on platform fee (${gstPercent ?? 18}%)`, value: `+₹${previewGst.toLocaleString('en-IN')}`, cls: 'text-admin-muted' },
+                { label: 'Worker receives', value: '₹1,000', cls: 'text-admin-text' },
+                ...getFeeRows(
+                  {
+                    platformFee:     previewPf,
+                    platformPercent: platformFeePercent ?? 10,
+                    platformFeeType,
+                    platformFixed,
+                    gstAmount:       previewGst,
+                    gstPercent:      gstPercent ?? 18,
+                  },
+                  gstModeEnabled,
+                ).map(({ label, value }) => ({
+                  label,
+                  value: `+₹${value.toLocaleString('en-IN')}`,
+                  cls:   'text-admin-muted',
+                })),
               ].map(({ label, value, cls }) => (
                 <div key={label} className="flex justify-between text-sm">
                   <span className="text-admin-muted">{label}</span>
@@ -723,8 +787,14 @@ export default function SettingsPage() {
               </p>
               <div className="space-y-1.5">
                 {[
-                  { label: 'Withdrawal amount',                        value: '₹1,000',                                   cls: 'text-admin-text' },
-                  { label: `Processing fee (${withdrawalFeeWatch}%, incl. GST)`, value: `−₹${previewWdFee.toLocaleString('en-IN')}`, cls: 'text-amber-400'  },
+                  { label: 'Withdrawal amount', value: '₹1,000', cls: 'text-admin-text' },
+                  {
+                    label: gstModeEnabled
+                      ? `Processing fee (${withdrawalFeeWatch}%, incl. GST)`
+                      : `Processing fee (${withdrawalFeeWatch}%)`,
+                    value: `−₹${previewWdFee.toLocaleString('en-IN')}`,
+                    cls:   'text-amber-400',
+                  },
                 ].map(({ label, value, cls }) => (
                   <div key={label} className="flex justify-between text-sm">
                     <span className="text-admin-muted">{label}</span>

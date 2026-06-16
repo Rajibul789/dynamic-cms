@@ -12,6 +12,8 @@ import {
   PAYMENT_CONFIG,
   calculateFinalPrice,
   formatPrice,
+  getFeeRows,
+  getPricingRates,
   createPaymentOrder,
   openRazorpayCheckout,
   verifyPayment,
@@ -59,6 +61,15 @@ export default function BookingModal({ worker, onClose, confirmedPrice = null, o
   const [submitting, setSubmitting] = useState(false);
   const [bookingId,  setBookingId]  = useState(null);
   const [pricing, setPricing] = useState(null);
+
+  // Part 6 — Admin GST Mode System: whether to show GST breakdown rows.
+  // Defaults to false (simplified) until settings load — finalPrice math is
+  // unaffected either way, only the breakdown display changes.
+  const [gstModeEnabled, setGstModeEnabled] = useState(false);
+
+  useEffect(() => {
+    getPricingRates().then((rates) => setGstModeEnabled(rates.gstModeEnabled));
+  }, []);
 
   const { register, handleSubmit, watch, formState: { errors } } = useForm({
     resolver: zodResolver(bookingSchema),
@@ -329,9 +340,11 @@ export default function BookingModal({ worker, onClose, confirmedPrice = null, o
                 <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 space-y-2">
                   <p className="font-semibold text-blue-900 text-sm">Price Breakdown</p>
                   {[
-                    { label: 'Agreed price',                       value: formatPrice(pricing.basePrice)    },
-                    { label: `Platform fee (${pricing.platformPercent}%)`, value: `+${formatPrice(pricing.platformFee)}` },
-                    { label: `GST on platform fee (${pricing.gstPercent}%)`, value: `+${formatPrice(pricing.gstAmount)}` },
+                    { label: 'Agreed price', value: formatPrice(pricing.basePrice) },
+                    ...getFeeRows(pricing, gstModeEnabled).map(({ label, value }) => ({
+                      label,
+                      value: `+${formatPrice(value)}`,
+                    })),
                   ].map(({ label, value }) => (
                     <div key={label} className="flex justify-between text-sm text-blue-700">
                       <span>{label}</span>
@@ -472,18 +485,12 @@ export default function BookingModal({ worker, onClose, confirmedPrice = null, o
                         cls:   'text-gray-900 font-semibold',
                         hint:  'Amount the worker receives directly',
                       },
-                      {
-                        label: `Platform fee (${pricing.platformPercent}%)`,
-                        value: `+ ${formatPrice(pricing.platformFee)}`,
+                      ...getFeeRows(pricing, gstModeEnabled).map(({ label, value, hint }) => ({
+                        label,
+                        value: `+ ${formatPrice(value)}`,
                         cls:   'text-gray-600',
-                        hint:  'Service platform commission',
-                      },
-                      {
-                        label: `GST on platform fee (${pricing.gstPercent}%)`,
-                        value: `+ ${formatPrice(pricing.gstAmount)}`,
-                        cls:   'text-gray-600',
-                        hint:  'GST applied only on platform fee',
-                      },
+                        hint,
+                      })),
                     ].map(({ label, value, cls, hint }) => (
                       <div key={label} className="flex items-start justify-between gap-3">
                         <div>

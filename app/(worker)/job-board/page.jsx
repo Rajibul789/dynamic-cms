@@ -34,7 +34,7 @@ const quoteSchema = z.object({
 function SendQuoteModal({ request, worker, onClose, onSuccess }) {
   const { sendQuote }     = useQuoteStore();
   const toast             = useToast((s) => s.show);
-  const [rates,   setRates]   = useState({ platformFeePercent: 10, gstPercent: 18 });
+  const [rates,   setRates]   = useState({ platformFeePercent: 10, gstPercent: 18, gstModeEnabled: false });
   const [preview, setPreview] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -133,7 +133,10 @@ function SendQuoteModal({ request, worker, onClose, onSuccess }) {
               <p className="mt-1 text-xs text-red-500">{errors.basePrice.message}</p>
             )}
             <p className="text-xs text-gray-400 mt-1">
-              This is the amount you will receive. Platform fee and GST are added on top for the customer.
+              This is the amount you will receive.{' '}
+              {rates.gstModeEnabled
+                ? 'Platform fee and GST are added on top for the customer.'
+                : 'A platform fee is added on top for the customer.'}
             </p>
           </div>
 
@@ -164,6 +167,7 @@ function SendQuoteModal({ request, worker, onClose, onSuccess }) {
                 gstAmount={preview.gstAmount}
                 gstPercent={preview.gstPercent}
                 finalPrice={preview.finalPrice}
+                gstModeEnabled={rates.gstModeEnabled}
                 showExpanded
               />
             </div>

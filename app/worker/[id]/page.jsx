@@ -109,11 +109,21 @@ function MinimalNav({ user, onLogout }) {
     <header className="sticky top-0 z-40 bg-white border-b border-gray-100 shadow-sm">
       <div className="max-w-3xl mx-auto px-4 sm:px-6 h-14 flex items-center
                       justify-between">
+        {/*
+          FIX (Part 4): MinimalNav's brand previously used `hidden sm:inline`
+          on "Services", hiding it on all screens < 640px (mobile) — exactly
+          the bug PublicNav had already been fixed for. On the Services page
+          (PublicNav), "HYS. Services" always shows; on this Worker Details
+          page (MinimalNav), only "HYS." showed on mobile.
+          Fix: remove hidden sm:inline, and match PublicNav's structure/colors
+          exactly (text-gray-800, ml-1.5, separate <span> for "HYS").
+        */}
         <Link href="/"
-              className="font-bold text-gray-900 text-lg tracking-tight hover:opacity-80
-                         transition-opacity">
-          HYS<span className="text-blue-600">.</span>
-          <span className="text-sm font-semibold text-gray-400 hidden sm:inline ml-1">
+              className="flex items-center font-extrabold text-xl tracking-tight
+                         text-gray-900 hover:opacity-80 transition-opacity shrink-0">
+          <span>HYS</span>
+          <span className="text-blue-600">.</span>
+          <span className="ml-1.5 text-base font-semibold text-gray-800">
             Services
           </span>
         </Link>

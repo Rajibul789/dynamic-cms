@@ -10,7 +10,7 @@ import { useToast }                       from '@/components/shared/Toast';
 import LoadingSpinner                     from '@/components/shared/LoadingSpinner';
 import PriceBreakdown                     from '@/components/public/PriceBreakdown';
 import JobRequestModal                    from '@/components/public/JobRequestModal';
-import { formatPrice }                    from '@/lib/pricing';
+import { formatPrice, getPricingRates }   from '@/lib/pricing';
 import {
   PlusIcon, ArrowRightIcon, CheckIcon,
   XIcon, StarIcon, VerifiedIcon, CloseIcon,
@@ -84,7 +84,7 @@ function StarRating({ rating, reviewCount }) {
 
 // ── Quote card ────────────────────────────────────────────────────────────────
 
-function QuoteCard({ quote, request, customer, onAccept, onReject, accepting, rejecting }) {
+function QuoteCard({ quote, request, customer, onAccept, onReject, accepting, rejecting, gstModeEnabled }) {
   if (quote.status === 'rejected') {
     return (
       <div className="bg-gray-50 border border-gray-200 rounded-2xl p-4 opacity-60">
@@ -180,6 +180,7 @@ function QuoteCard({ quote, request, customer, onAccept, onReject, accepting, re
           gstAmount={quote.gstAmount}
           gstPercent={quote.gstPercent}
           finalPrice={quote.finalPrice}
+          gstModeEnabled={gstModeEnabled}
           compact
         />
       </div>
@@ -216,7 +217,7 @@ function QuoteCard({ quote, request, customer, onAccept, onReject, accepting, re
 
 // ── Request detail drawer ─────────────────────────────────────────────────────
 
-function RequestDetail({ request, customer, onClose }) {
+function RequestDetail({ request, customer, onClose, gstModeEnabled }) {
   const {
     requestQuotes, requestQuotesLoading,
     subscribeRequestQuotes, unsubscribeRequestQuotes,
@@ -353,7 +354,7 @@ function RequestDetail({ request, customer, onClose }) {
                     <QuoteCard key={q.id} quote={q} request={request}
                                customer={customer} onAccept={handleAccept}
                                onReject={handleReject} accepting={accepting}
-                               rejecting={rejecting} />
+                               rejecting={rejecting} gstModeEnabled={gstModeEnabled} />
                   ))}
                 </div>
               )}
@@ -366,7 +367,7 @@ function RequestDetail({ request, customer, onClose }) {
                     <QuoteCard key={q.id} quote={q} request={request}
                                customer={customer} onAccept={handleAccept}
                                onReject={handleReject} accepting={accepting}
-                               rejecting={rejecting} />
+                               rejecting={rejecting} gstModeEnabled={gstModeEnabled} />
                   ))}
                 </div>
               )}
@@ -379,7 +380,7 @@ function RequestDetail({ request, customer, onClose }) {
                     <QuoteCard key={q.id} quote={q} request={request}
                                customer={customer} onAccept={handleAccept}
                                onReject={handleReject} accepting={accepting}
-                               rejecting={rejecting} />
+                               rejecting={rejecting} gstModeEnabled={gstModeEnabled} />
                   ))}
                 </div>
               )}
@@ -411,6 +412,12 @@ export default function CustomerJobRequestsPage() {
   const [selectedReq,  setSelectedReq]  = useState(null);
   const [statusFilter, setStatusFilter] = useState('all');
   const [closingId,    setClosingId]    = useState(null);
+
+  // Part 6 — Admin GST Mode System: fetched once, passed down to quote cards.
+  const [gstModeEnabled, setGstModeEnabled] = useState(false);
+  useEffect(() => {
+    getPricingRates().then((rates) => setGstModeEnabled(rates.gstModeEnabled));
+  }, []);
 
   useEffect(() => {
     if (user?.uid) {
@@ -652,6 +659,7 @@ export default function CustomerJobRequestsPage() {
           request={selectedReq}
           customer={user}
           onClose={() => setSelectedReq(null)}
+          gstModeEnabled={gstModeEnabled}
         />
       )}
     </div>

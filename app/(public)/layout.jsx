@@ -43,7 +43,7 @@ export default function PublicLayout({ children }) {
                 HYS<span className="text-blue-600">.</span>{' '}
                 <span className="text-gray-700 font-semibold text-base">Services</span>
               </p>
-              <p className="text-gray-400 text-sm mt-1 leading-relaxed">
+              <p className="text-gray-500 text-sm mt-1 leading-relaxed">
                 Connecting skilled professionals with customers across India.
               </p>
             </div>
@@ -51,7 +51,7 @@ export default function PublicLayout({ children }) {
             {/* Navigation links */}
             <nav className="flex flex-wrap gap-x-8 gap-y-3">
               <div className="space-y-2">
-                <p className="text-xs font-bold text-gray-500 uppercase tracking-widest">
+                <p className="text-xs font-bold text-gray-800 uppercase tracking-widest">
                   Platform
                 </p>
                 <div className="space-y-1.5">
@@ -62,7 +62,7 @@ export default function PublicLayout({ children }) {
                     <Link
                       key={href}
                       href={href}
-                      className="block text-gray-400 hover:text-gray-700 text-sm
+                      className="block text-gray-600 hover:text-gray-900 text-sm
                                  transition-colors"
                     >
                       {label}
@@ -72,7 +72,7 @@ export default function PublicLayout({ children }) {
               </div>
 
               <div className="space-y-2">
-                <p className="text-xs font-bold text-gray-500 uppercase tracking-widest">
+                <p className="text-xs font-bold text-gray-800 uppercase tracking-widest">
                   Account
                 </p>
                 <div className="space-y-1.5">
@@ -84,7 +84,7 @@ export default function PublicLayout({ children }) {
                     <Link
                       key={href}
                       href={href}
-                      className="block text-gray-400 hover:text-gray-700 text-sm
+                      className="block text-gray-600 hover:text-gray-900 text-sm
                                  transition-colors"
                     >
                       {label}
@@ -94,7 +94,7 @@ export default function PublicLayout({ children }) {
               </div>
 
               <div className="space-y-2">
-                <p className="text-xs font-bold text-gray-500 uppercase tracking-widest">
+                <p className="text-xs font-bold text-gray-800 uppercase tracking-widest">
                   Workers
                 </p>
                 <div className="space-y-1.5">
@@ -105,7 +105,7 @@ export default function PublicLayout({ children }) {
                     <Link
                       key={href}
                       href={href}
-                      className="block text-gray-400 hover:text-gray-700 text-sm
+                      className="block text-gray-600 hover:text-gray-900 text-sm
                                  transition-colors"
                     >
                       {label}
@@ -119,7 +119,7 @@ export default function PublicLayout({ children }) {
           {/* Bottom row: copyright + trust badges */}
           <div className="mt-8 pt-6 border-t border-gray-100 flex flex-col sm:flex-row
                           items-center justify-between gap-3">
-            <p className="text-gray-400 text-xs">
+            <p className="text-gray-500 text-xs">
               © {new Date().getFullYear()} HYS Services. All rights reserved.
             </p>
             <div className="flex items-center gap-4">
@@ -129,7 +129,7 @@ export default function PublicLayout({ children }) {
                 '24/7 Support',
               ].map((badge) => (
                 <span key={badge}
-                      className="flex items-center gap-1.5 text-gray-400 text-xs">
+                      className="flex items-center gap-1.5 text-gray-500 text-xs">
                   <span className="w-1.5 h-1.5 rounded-full bg-green-400" />
                   {badge}
                 </span>
