@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState }  from 'react';
 import Link                              from 'next/link';
+import { useRouter }                     from 'next/navigation';
 import { usePublicAuthStore }            from '@/store/publicAuthStore';
 import { useUserStore }                  from '@/store/userStore';
 import { useBookingStore }               from '@/store/bookingStore';
@@ -111,6 +112,7 @@ function LocationPinIcon({ className }) {
 }
 
 export default function CustomerDashboardPage() {
+  const router = useRouter();
   const { user, logout } = usePublicAuthStore();
 
   const {
@@ -373,8 +375,12 @@ export default function CustomerDashboardPage() {
           <div className="divide-y divide-gray-50">
             {recentBookings.map((booking) => (
               <div key={booking.id}
+                   role="button"
+                   tabIndex={0}
+                   onClick={() => router.push('/customer-bookings')}
+                   onKeyDown={(e) => e.key === 'Enter' && router.push('/customer-bookings')}
                    className="flex items-center gap-4 px-6 py-4 hover:bg-gray-50
-                              transition-colors">
+                              transition-colors cursor-pointer">
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <p className="font-semibold text-gray-900 text-sm truncate">
@@ -392,7 +398,7 @@ export default function CustomerDashboardPage() {
                   {/* Part 7: Leave Review for completed bookings */}
                   {booking.status === 'completed' && (
                     <button
-                      onClick={() => setReviewTarget(booking)}
+                      onClick={(e) => { e.stopPropagation(); setReviewTarget(booking); }}
                       className="flex items-center gap-1 px-3 py-1.5 rounded-lg
                                  bg-amber-50 border border-amber-200 text-amber-700
                                  text-xs font-semibold hover:bg-amber-100 transition-colors"
