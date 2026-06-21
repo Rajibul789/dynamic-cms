@@ -1,6 +1,7 @@
 import './globals.css';
 import OfflineDetector from '@/components/shared/OfflineDetector';
 import ErrorProvider   from '@/components/shared/ErrorProvider';
+import { ToastContainer } from '@/components/shared/Toast';
 
 export const metadata = {
   title: 'Dynamic CMS',
@@ -21,6 +22,16 @@ export default function RootLayout({ children }) {
         <ErrorProvider>
           <OfflineDetector />
           {children}
+          {/*
+            PART 9 FIX: previously only mounted inside (admin)/layout.jsx, so
+            every toast('...') call from customer/worker/public components
+            (BookingModal, ChatModal, JobRequestModal, ReviewModal, dashboards,
+            job-board, etc.) updated the toast store but had nothing rendering
+            it — toasts were silently invisible outside /admin. Mounted once
+            here so it covers every route; removed the duplicate from the
+            admin layout to avoid double-rendering.
+          */}
+          <ToastContainer />
         </ErrorProvider>
       </body>
     </html>

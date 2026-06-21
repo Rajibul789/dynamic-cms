@@ -10,21 +10,25 @@ import { formatPrice, getFeeRows }    from '@/lib/pricing';
  * - Expanded:  shows full breakdown (worker fee + platform fee [+ GST] = final)
  *
  * @param {{
- *   basePrice:       number,
- *   platformFee:     number,
- *   platformPercent: number,
- *   gstAmount:       number,
- *   gstPercent:      number,
- *   finalPrice:      number,
- *   gstModeEnabled?: boolean,   — Part 6: show GST breakdown rows + wording
- *   showExpanded?:   boolean,   — start expanded
- *   compact?:        boolean,   — smaller layout
+ *   basePrice:        number,
+ *   platformFee:      number,
+ *   platformPercent:  number,
+ *   platformFeeType?: 'percent' | 'fixed',  — Part 8: drives the fee label
+ *   platformFixed?:   number,               — Part 8: shown when type is 'fixed'
+ *   gstAmount:        number,
+ *   gstPercent:       number,
+ *   finalPrice:       number,
+ *   gstModeEnabled?:  boolean,   — Part 6: show GST breakdown rows + wording
+ *   showExpanded?:    boolean,   — start expanded
+ *   compact?:         boolean,   — smaller layout
  * }} props
  */
 export default function PriceBreakdown({
   basePrice,
   platformFee,
   platformPercent,
+  platformFeeType,
+  platformFixed,
   gstAmount,
   gstPercent,
   finalPrice,
@@ -35,8 +39,11 @@ export default function PriceBreakdown({
   const [expanded, setExpanded] = useState(showExpanded);
 
   // Part 6: fee row(s) adapt to GST Mode — see lib/pricing.js getFeeRows()
+  // PART 8 FIX: platformFeeType/platformFixed are now forwarded so the
+  // label correctly reads "Platform fee (fixed ₹X)" instead of always
+  // assuming percentage mode when the admin has configured a fixed fee.
   const feeRows = getFeeRows(
-    { platformFee, platformPercent, gstAmount, gstPercent },
+    { platformFee, platformPercent, platformFeeType, platformFixed, gstAmount, gstPercent },
     gstModeEnabled,
   );
 

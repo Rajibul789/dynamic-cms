@@ -177,6 +177,8 @@ function QuoteCard({ quote, request, customer, onAccept, onReject, accepting, re
           basePrice={quote.basePrice}
           platformFee={quote.platformFee}
           platformPercent={quote.platformPercent}
+          platformFeeType={quote.platformFeeType}
+          platformFixed={quote.platformFixed}
           gstAmount={quote.gstAmount}
           gstPercent={quote.gstPercent}
           finalPrice={quote.finalPrice}

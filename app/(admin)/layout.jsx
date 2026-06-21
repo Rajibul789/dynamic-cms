@@ -4,7 +4,6 @@ import { useEffect }                    from 'react';
 import { useRouter }                    from 'next/navigation';
 import { useAuthStore }                 from '@/store/authStore';
 import AdminSidebar                     from '@/components/admin/AdminSidebar';
-import { ToastContainer }               from '@/components/shared/Toast';
 import { ConfirmDialog }                from '@/components/shared/ConfirmDialog';
 
 export default function AdminLayout({ children }) {
@@ -88,7 +87,6 @@ export default function AdminLayout({ children }) {
       </div>
 
       {/* Global UI overlays */}
-      <ToastContainer />
       <ConfirmDialog />
     </div>
   );

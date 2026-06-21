@@ -8,6 +8,7 @@ import { useBookingStore }       from '@/store/bookingStore';
 import { usePublicAuthStore }    from '@/store/publicAuthStore';
 import { useToast }              from '@/components/shared/Toast';
 import { bookingSchema }         from '@/lib/validators/schemas';
+import { PaymentStatusBanner }   from '@/components/shared/Skeletons';
 import {
   PAYMENT_CONFIG,
   calculateFinalPrice,
@@ -67,15 +68,9 @@ export default function BookingModal({ worker, onClose, confirmedPrice = null, o
   // unaffected either way, only the breakdown display changes.
   const [gstModeEnabled, setGstModeEnabled] = useState(false);
 
-  useEffect(() => {
-    getPricingRates().then((rates) => setGstModeEnabled(rates.gstModeEnabled));
-  }, []);
-
   const { register, handleSubmit, watch, formState: { errors } } = useForm({
     resolver: zodResolver(bookingSchema),
     defaultValues: {
-      workerId:    worker?.id        ?? '',
-      categoryId:  worker?.categoryId ?? '',
       description: '',
       scheduledAt: '',
       address:     '',
@@ -87,19 +82,43 @@ export default function BookingModal({ worker, onClose, confirmedPrice = null, o
   const address     = watch('address');
 
   useEffect(() => {
-    // confirmedPrice comes from chat — use it as the base price
+    // confirmedPrice comes from chat — use it as the base price.
+    //
+    // PART 8 FIX: this previously called calculateFinalPrice(confirmedPrice)
+    // with NO rate arguments, which silently fell back to the function's
+    // hardcoded defaults (10% platform fee, percent mode, 18% GST) instead
+    // of whatever the admin actually configured in Settings (e.g. a fixed
+    // ₹ platform fee). That mismatch is why the Price Breakdown shown here
+    // could disagree with the Admin Settings preview. We now always fetch
+    // the live admin-configured rates first and compute the breakdown from
+    // those — the same pattern already used by quoteStore.sendQuote() via
+    // calculateFinalPriceWithCurrentRates().
+    let cancelled = false;
+
     if (confirmedPrice != null && confirmedPrice > 0) {
-      const breakdown = calculateFinalPrice(confirmedPrice);
-      setPricing({
-        ...breakdown,
-        amountInPaise: Math.round(breakdown.finalPrice * 100),
-        currency:      'INR',
-        fromChat:      true,
+      getPricingRates().then((rates) => {
+        if (cancelled) return;
+        setGstModeEnabled(rates.gstModeEnabled);
+        const breakdown = calculateFinalPrice(
+          confirmedPrice,
+          rates.platformFeePercent,
+          rates.gstPercent,
+          rates.platformFeeType,
+          rates.platformFixed,
+        );
+        setPricing({
+          ...breakdown,
+          amountInPaise: Math.round(breakdown.finalPrice * 100),
+          currency:      'INR',
+          fromChat:      true,
+        });
       });
-      return;
+    } else {
+      // No confirmed price yet — no pricing to show (will be agreed in chat)
+      setPricing(null);
     }
-    // No confirmed price yet — no pricing to show (will be agreed in chat)
-    setPricing(null);
+
+    return () => { cancelled = true; };
   }, [confirmedPrice]);
 
   async function onFormSubmit() {
@@ -107,7 +126,36 @@ export default function BookingModal({ worker, onClose, confirmedPrice = null, o
       router.push('/auth/login?redirect=/services');
       return;
     }
+    // Defensive guard — should be unreachable since `if (!worker) return null;`
+    // already gates the whole component, but kept explicit so this can never
+    // silently no-op if a worker record is ever missing an id.
+    if (!worker?.id) {
+      toast('Something went wrong loading this worker. Please try again.', 'error');
+      return;
+    }
+    // PART 8 completeness fix: this app is quote-based — a real price only
+    // exists once it's been agreed in chat. Without this guard, a customer
+    // could fill the form and proceed all the way to a ₹0 "Confirm Booking"
+    // with no agreed price, even though the amber "Price not yet confirmed"
+    // notice was already shown right below.
+    //
+    // Checked against confirmedPrice (the synchronous chat-agreed price prop)
+    // rather than `pricing` (which is computed asynchronously via
+    // getPricingRates()) so a customer who clicks through very quickly isn't
+    // incorrectly blocked during the brief window before that fetch resolves.
+    if (confirmedPrice == null || confirmedPrice <= 0) {
+      toast('Please chat with the worker and agree on a price before booking.', 'warning');
+      return;
+    }
     setStep('confirm');
+  }
+
+  // PART 9 FIX: previously handleSubmit(onFormSubmit) had no onInvalid callback,
+  // so any validation failure (e.g. description too short, no date picked)
+  // just blocked silently — the button looked unresponsive with zero feedback.
+  function onFormInvalid(formErrors) {
+    const firstMessage = Object.values(formErrors)[0]?.message;
+    toast(firstMessage || 'Please check the form for errors.', 'error');
   }
 
   async function confirmBooking() {
@@ -274,10 +322,8 @@ export default function BookingModal({ worker, onClose, confirmedPrice = null, o
 
           {/* ── Form ───────────────────────────────────────────────────── */}
           {step === 'form' && (
-            <form id="booking-form" onSubmit={handleSubmit(onFormSubmit)}
+            <form id="booking-form" onSubmit={handleSubmit(onFormSubmit, onFormInvalid)}
                   noValidate className="p-5 space-y-4">
-              <input type="hidden" {...register('workerId')} />
-              <input type="hidden" {...register('categoryId')} />
 
               {/* Description */}
               <div>
@@ -613,7 +659,7 @@ export default function BookingModal({ worker, onClose, confirmedPrice = null, o
               </button>
               <button
                 onClick={confirmBooking}
-                disabled={submitting}
+                disabled={submitting || !pricing}
                 className="flex-1 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold
                            rounded-xl transition-colors disabled:opacity-50
                            flex items-center justify-center gap-2"

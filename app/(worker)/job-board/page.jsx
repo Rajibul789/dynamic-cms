@@ -33,8 +33,14 @@ const quoteSchema = z.object({
 
 function SendQuoteModal({ request, worker, onClose, onSuccess }) {
   const { sendQuote }     = useQuoteStore();
-  const toast             = useToast((s) => s.show);
-  const [rates,   setRates]   = useState({ platformFeePercent: 10, gstPercent: 18, gstModeEnabled: false });
+  const toast              = useToast((s) => s.show);
+  const [rates,   setRates]   = useState({
+    platformFeePercent: 10,
+    platformFeeType:    'percent',
+    platformFixed:      0,
+    gstPercent:         18,
+    gstModeEnabled:     false,
+  });
   const [preview, setPreview] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -51,10 +57,21 @@ function SendQuoteModal({ request, worker, onClose, onSuccess }) {
   }, []);
 
   // Recalculate preview on every base price change
+  //
+  // PART 8 FIX: previously only forwarded platformFeePercent + gstPercent,
+  // silently dropping platformFeeType/platformFixed — so if the admin had
+  // configured a Fixed-amount platform fee, this live preview still showed
+  // the percentage-based amount instead of the actual fixed ₹ fee.
   useEffect(() => {
     const parsed = parseFloat(basePrice);
     if (parsed > 0) {
-      setPreview(calculateFinalPrice(parsed, rates.platformFeePercent, rates.gstPercent));
+      setPreview(calculateFinalPrice(
+        parsed,
+        rates.platformFeePercent,
+        rates.gstPercent,
+        rates.platformFeeType,
+        rates.platformFixed,
+      ));
     } else {
       setPreview(null);
     }
@@ -164,6 +181,8 @@ function SendQuoteModal({ request, worker, onClose, onSuccess }) {
                 basePrice={preview.basePrice}
                 platformFee={preview.platformFee}
                 platformPercent={preview.platformPercent}
+                platformFeeType={preview.platformFeeType}
+                platformFixed={preview.platformFixed}
                 gstAmount={preview.gstAmount}
                 gstPercent={preview.gstPercent}
                 finalPrice={preview.finalPrice}

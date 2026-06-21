@@ -172,6 +172,61 @@ function buildRecord(rawError, source = 'window', hasStack = true) {
   };
 }
 
+/**
+ * PART 10 FIX — Circular JSON crash investigation.
+ *
+ * Root cause: the console.error / console.warn overrides below used to call
+ * JSON.stringify(a) directly on whatever extra arguments were passed to
+ * console.error/warn. That is unsafe for two real, observed sources:
+ *
+ *   1. Firestore's WebChannelConnection logs internal transport/stream
+ *      objects via console.warn when a 'Listen' stream errors (the
+ *      "WebChannelConnection RPC 'Listen' stream transport errored" message
+ *      FIREBASE_ERROR_REGEX matches below). Those internal objects contain
+ *      circular references back to their own stream/connection state.
+ *   2. Any app code that ever logs a raw DOM node, React fiber/event, or
+ *      other self-referencing object alongside a message.
+ *
+ * JSON.stringify() throws "Converting circular structure to JSON" on such
+ * values — and because that throw happened *inside this error handler*
+ * (not inside try/catch anywhere), it surfaced as a brand new, confusing
+ * crash on /worker-dashboard and /chats — both pages with multiple
+ * simultaneous onSnapshot listeners, i.e. exactly the pages most likely to
+ * hit a transient WebChannel transport hiccup. The original Firestore
+ * warning is harmless and self-recovers; the crash was solely a side effect
+ * of trying to *log* it unsafely.
+ *
+ * This helper NEVER throws, no matter what is passed in. It still produces
+ * a readable summary for circular/complex objects instead of just dropping
+ * the information, so debugging/monitoring/reporting all keep working —
+ * the error itself is not suppressed.
+ */
+function safeStringify(value, maxLen = 200) {
+  try {
+    const seen = new WeakSet();
+    const json = JSON.stringify(value, (key, val) => {
+      if (typeof val === 'object' && val !== null) {
+        if (seen.has(val)) return '[Circular]';
+        seen.add(val);
+        // DOM nodes (e.g. an <img>/event target) are themselves circular
+        // and never useful in a log message — summarize instead.
+        if (typeof Node !== 'undefined' && val instanceof Node) {
+          return `[DOMNode: ${val.nodeName ?? 'unknown'}]`;
+        }
+      }
+      return val;
+    });
+    return (json ?? String(value)).slice(0, maxLen);
+  } catch {
+    // Absolute last resort — must never throw regardless of input.
+    try {
+      return String(value).slice(0, maxLen);
+    } catch {
+      return '[Unserializable value]';
+    }
+  }
+}
+
 /** Check localStorage toggle — default ON */
 function isRevealEnabled() {
   try {
@@ -707,7 +762,7 @@ export default function ErrorProvider({ children }) {
             a instanceof Error
               ? a.message
               : typeof a === 'object' && a !== null
-                ? (a.message || JSON.stringify(a).slice(0, 200))
+                ? (a.message || safeStringify(a))
                 : String(a),
           )
           .join(' ');
@@ -739,7 +794,7 @@ export default function ErrorProvider({ children }) {
       const fullMsg    = args
         .map(a =>
           typeof a === 'object' && a !== null
-            ? (a?.message || JSON.stringify(a).slice(0, 200))
+            ? (a?.message || safeStringify(a))
             : String(a),
         )
         .join(' ');
