@@ -225,15 +225,19 @@ export const useBookingStore = create((set, get) => ({
 
     const now    = Timestamp.now();
     const docRef = await addDoc(collection(db, 'bookings'), {
-      customerId:    data.customerId,
-      customerName:  data.customerName,
-      workerId:      data.workerId,
-      workerName:    data.workerName,
-      categoryId:    data.categoryId,
-      categoryName:  data.categoryName,
-      description:   data.description,
+      customerId:    data.customerId   ?? '',
+      customerName:  data.customerName ?? '',
+      workerId:      data.workerId     ?? '',
+      workerName:    data.workerName   ?? '',
+      // ← Some booking entry points (My Chats list, "Chat" button on an
+      // existing booking) pass a chat-peer object that only ever carries
+      // categoryName, never categoryId — Firestore rejects `undefined`
+      // outright, so these fallbacks are required, not just defensive.
+      categoryId:    data.categoryId   ?? '',
+      categoryName:  data.categoryName ?? '',
+      description:   data.description ?? '',
       scheduledAt:   Timestamp.fromDate(new Date(data.scheduledAt)),
-      address:       data.address,
+      address:       data.address      ?? '',
       priceQuoted:   data.priceQuoted   ?? 0,
       basePrice:     data.basePrice     ?? data.priceQuoted ?? 0,
       platformFee:   data.platformFee   ?? 0,
@@ -257,18 +261,18 @@ export const useBookingStore = create((set, get) => ({
 
     // Bootstrap chat so it appears in both parties' My Chats immediately
     await useChatStore.getState().initBookingChat({
-      customerId:            data.customerId,
-      customerName:          data.customerName,
-      workerId:              data.workerId,
-      workerName:            data.workerName,
+      customerId:            data.customerId   ?? '',
+      customerName:          data.customerName ?? '',
+      workerId:              data.workerId     ?? '',
+      workerName:            data.workerName   ?? '',
       workerCategoryName:    data.categoryName    ?? '',
       workerProfileImageUrl: data.workerProfileImageUrl ?? '',
       bookingId:             docRef.id,
-      description:           data.description,
+      description:           data.description ?? '',
       scheduledAt:           data.scheduledAt instanceof Date
         ? data.scheduledAt.toISOString()
         : data.scheduledAt,
-      address:               data.address,
+      address:               data.address ?? '',
     });
 
     return docRef.id;

@@ -263,22 +263,22 @@ export const useQuoteStore = create((set, get) => ({
 
     // Create a booking with the locked final price
     const bookingRef = await addDoc(collection(db, 'bookings'), {
-      customerId:    customer.uid,
-      customerName:  customer.name,
-      workerId:      quote.workerId,
-      workerName:    quote.workerName,
-      categoryId:    request.categoryId,
-      categoryName:  request.categoryName,
-      description:   request.description,
+      customerId:    customer.uid       ?? '',
+      customerName:  customer.name      ?? '',
+      workerId:      quote.workerId     ?? '',
+      workerName:    quote.workerName   ?? '',
+      categoryId:    request.categoryId   ?? '',
+      categoryName:  request.categoryName ?? '',
+      description:   request.description  ?? '',
       scheduledAt:   request.preferredDate
         ? Timestamp.fromDate(new Date(request.preferredDate))
         : now,
-      address:       request.address,
+      address:       request.address    ?? '',
       // Locked pricing — cannot change after acceptance
-      priceQuoted:   quote.finalPrice,
-      basePrice:     quote.basePrice,
-      platformFee:   quote.platformFee,
-      gstAmount:     quote.gstAmount,
+      priceQuoted:   quote.finalPrice    ?? 0,
+      basePrice:     quote.basePrice     ?? 0,
+      platformFee:   quote.platformFee   ?? 0,
+      gstAmount:     quote.gstAmount     ?? 0,
       jobRequestId:  request.id,
       quoteId:       quote.id,
       status:        'accepted',
