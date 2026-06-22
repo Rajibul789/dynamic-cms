@@ -3,8 +3,9 @@ generator client {
 }
 
 datasource db {
-  provider = "mysql"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 model Admin {
@@ -86,7 +87,7 @@ model ErrorLog {
   // ── Spec-required fields ────────────────────────────────────────────────
   errorType  String   @default("Error")
   message    String   @db.Text
-  stackTrace String   @db.LongText
+  stackTrace String   @db.Text
   fileName   String   @default("unknown")
   route      String   @default("/")
   timestamp  DateTime @default(now())
@@ -115,7 +116,7 @@ model ErrorReport {
   message         String    @db.Text
   type            String    @default("Error")
   code            String    @default("")
-  stack           String    @db.LongText
+  stack           String    @db.Text
   file            String    @default("unknown")
   line            String    @default("?")
   fn              String    @default("unknown")

@@ -15,6 +15,7 @@ out/
 .env.local
 .env.production
 .env.*.local
+.env
 
 # ─── User Uploads (Server/Paid Mode) ──────────────────────────────────────────
 # In server mode, uploaded images are saved here.
