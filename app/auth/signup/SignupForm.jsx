@@ -3,7 +3,7 @@
 import { useState, useEffect }        from 'react';
 import { useForm }                    from 'react-hook-form';
 import { zodResolver }                from '@hookform/resolvers/zod';
-import { useRouter }                  from 'next/navigation';
+import { useRouter, useSearchParams }  from 'next/navigation';
 import Link                           from 'next/link';
 import { usePublicAuthStore, ROLE_REDIRECTS } from '@/store/publicAuthStore';
 import { useContentStore }            from '@/store/contentStore';
@@ -11,6 +11,7 @@ import { signupSchema }               from '@/lib/validators/schemas';
 
 export default function SignupForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { signup }   = usePublicAuthStore();
   const {
     categories,
@@ -51,6 +52,17 @@ export default function SignupForm() {
     subscribeCategories();
     return () => unsubscribeCategories();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Part 1 — deep-link support: the new /get-started chooser links here as
+  // /auth/signup?role=customer, skipping the (now redundant) in-form role
+  // picker below. Falls through to the normal two-step flow if the param
+  // is missing or invalid, so nothing existing breaks.
+  useEffect(() => {
+    const role = searchParams.get('role');
+    if (role === 'customer' || role === 'worker') {
+      selectRole(role);
+    }
+  }, [searchParams]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function selectRole(role) {
     setSelectedRole(role);

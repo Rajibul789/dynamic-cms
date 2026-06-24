@@ -78,7 +78,7 @@ export default function PublicLayout({ children }) {
                 <div className="space-y-1.5">
                   {[
                     { href: '/auth/login',         label: 'Sign In'         },
-                    { href: '/auth/signup',        label: 'Create Account'  },
+                    { href: '/get-started',        label: 'Create Account'  },
                     { href: '/auth/forgot-password', label: 'Reset Password' },
                   ].map(({ href, label }) => (
                     <Link
@@ -99,7 +99,7 @@ export default function PublicLayout({ children }) {
                 </p>
                 <div className="space-y-1.5">
                   {[
-                    { href: '/auth/signup',    label: 'Join as Worker'  },
+                    { href: '/worker/signup',  label: 'Join as Worker'  },
                     { href: '/worker/login',   label: 'Worker Login'    },
                   ].map(({ href, label }) => (
                     <Link

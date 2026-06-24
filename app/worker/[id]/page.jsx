@@ -160,7 +160,7 @@ function MinimalNav({ user, onLogout }) {
                 Sign In
               </Link>
               <Link
-                href="/auth/signup"
+                href="/get-started"
                 className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700
                            text-white text-sm font-semibold transition-colors"
               >

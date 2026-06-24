@@ -28,6 +28,26 @@ module.exports = {
           text:    '#f1f5f9',
           muted:   '#94a3b8',
         },
+        /* ── "Get Started" chooser page (Part 1) ─────────────────────────
+           Two deliberately distinct accents for the hire/earn fork: the
+           existing brand blue for "hire," and a new ochre/amber — never
+           used elsewhere — for "earn," so the two paths read as genuinely
+           different journeys, not just two cards in the same color. */
+        hire: {
+          50:  '#EEF2FF',
+          100: '#E0E7FF',
+          600: '#2454EB',
+          700: '#1A3FC4',
+        },
+        earn: {
+          50:  '#FFF6EA',
+          100: '#FDECD2',
+          600: '#C2660A',
+          700: '#9C5208',
+        },
+        paper: '#F6F4EF',
+        ink:   '#0E1320',
+        seam:  '#E4E0D6',
       },
       fontFamily: {
         sans: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],

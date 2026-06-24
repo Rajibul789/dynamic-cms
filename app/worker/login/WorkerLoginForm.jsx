@@ -274,7 +274,7 @@ export default function WorkerLoginForm() {
 
           {/* Register as Worker — highlighted, more prominent */}
           <Link
-            href="/auth/signup"
+            href="/worker/signup"
             className="flex items-center justify-between w-full px-4 py-3 rounded-xl
                        bg-blue-500/10 border border-blue-400/20 hover:bg-blue-500/20
                        hover:border-blue-400/40 transition-all duration-150 group"

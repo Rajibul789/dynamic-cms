@@ -197,7 +197,7 @@ export default function HomePage() {
               Browse Workers
             </Link>
             <Link
-              href="/auth/signup"
+              href="/get-started"
               className="px-8 py-4 rounded-2xl bg-white/10 border border-white/30
                          text-white font-bold text-lg hover:bg-white/20 transition-all
                          w-full sm:w-auto text-center"
@@ -318,7 +318,7 @@ export default function HomePage() {
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
             <Link
-              href="/auth/signup"
+              href="/get-started"
               className="px-8 py-4 rounded-2xl bg-white text-blue-700 font-bold
                          hover:bg-blue-50 transition-all shadow-lg w-full sm:w-auto
                          text-center"
@@ -336,7 +336,7 @@ export default function HomePage() {
           </div>
           <p className="mt-8 text-blue-200 text-sm">
             Are you a service professional?{' '}
-            <Link href="/auth/signup"
+            <Link href="/worker/signup"
                   className="text-white font-semibold underline underline-offset-2
                              hover:text-blue-100 transition-colors">
               Join as a Worker
