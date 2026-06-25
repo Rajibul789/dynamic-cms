@@ -64,10 +64,13 @@ export default function GetStartedPage() {
     <div className="min-h-screen bg-paper">
       {/* ── Top bar ─────────────────────────────────────────────────────── */}
       <header className="max-w-6xl mx-auto px-5 sm:px-8 pt-6 flex items-center justify-between">
-        <Link href="/" className={`${display.className} font-bold text-lg text-ink`}>
-          HYS<span className="text-hire-600">.</span>
+        <Link href="/" className="flex items-baseline gap-2">
+              <p className="font-extrabold text-xl text-gray-900">
+                HYS<span className="text-blue-700">.</span>{' '}
+                <span className="text-gray-900 font-semibold text-base">Services</span>
+              </p>
         </Link>
-        <p className="text-sm text-ink/50">
+        <p className="text-xs text-ink/50">
           Already have an account?{' '}
           <Link href="/auth/login" className="font-semibold text-ink hover:text-hire-600 transition-colors">
             Sign in
