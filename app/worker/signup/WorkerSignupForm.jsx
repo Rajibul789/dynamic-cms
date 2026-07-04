@@ -269,7 +269,7 @@ export default function WorkerSignupForm() {
 
           {/* Full name */}
           <div>
-            <label className="block text-sm font-medium text-white/60 mb-1.5">
+            <label className="block text-sm font-medium text-white/90 mb-12.8">
               Full Name
             </label>
             <input
@@ -285,7 +285,7 @@ export default function WorkerSignupForm() {
 
           {/* Email */}
           <div>
-            <label className="block text-sm font-medium text-white/60 mb-1.5">
+            <label className="block text-sm font-medium text-white/90 mb-12.8">
               Email Address
             </label>
             <input
@@ -303,7 +303,7 @@ export default function WorkerSignupForm() {
           {/* Mobile Number + Gender side by side on sm+ */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-white/60 mb-1.5">
+              <label className="block text-sm font-medium text-white/90 mb-12.8">
                 Mobile Number
               </label>
               <input
@@ -318,7 +318,7 @@ export default function WorkerSignupForm() {
               )}
             </div>
             <div>
-              <label className="block text-sm font-medium text-white/60 mb-1.5">
+              <label className="block text-sm font-medium text-white/90 mb-12.8">
                 Gender
               </label>
               <select
@@ -339,7 +339,7 @@ export default function WorkerSignupForm() {
 
           {/* Password */}
           <div>
-            <label className="block text-sm font-medium text-white/60 mb-1.5">
+            <label className="block text-sm font-medium text-white/90 mb-12.8">
               Password
             </label>
             <div className="relative">
@@ -368,7 +368,7 @@ export default function WorkerSignupForm() {
 
           {/* Confirm password */}
           <div>
-            <label className="block text-sm font-medium text-white/60 mb-1.5">
+            <label className="block text-sm font-medium text-white/90 mb-12.8">
               Confirm Password
             </label>
             <input
@@ -385,7 +385,7 @@ export default function WorkerSignupForm() {
 
           {/* Service category */}
           <div>
-            <label className="block text-sm font-medium text-white/60 mb-1.5">
+            <label className="block text-sm font-medium text-white/90 mb-12.8">
               Your Service Category <span className="text-amber-400">*</span>
             </label>
 
@@ -478,7 +478,7 @@ export default function WorkerSignupForm() {
           Already have an account?{' '}
           <Link
             href="/worker/login"
-            className="text-white/70 hover:text-white font-semibold transition-colors"
+            className="text-white/100 hover:text-white font-semibold transition-colors"
           >
             Sign in
           </Link>
