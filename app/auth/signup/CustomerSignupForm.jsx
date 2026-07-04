@@ -184,7 +184,7 @@ export default function CustomerSignupForm() {
 
           {/* Full name */}
           <div>
-            <label className="block text-sm font-medium text-white/90 mb-12.8">
+            <label className="block text-sm font-extrabold text-white/90 mb-12.8">
               Full Name
             </label>
             <input
@@ -200,7 +200,7 @@ export default function CustomerSignupForm() {
 
           {/* Email */}
           <div>
-            <label className="block text-sm font-medium text-white/90 mb-12.8">
+            <label className="block text-sm font-extrabold text-white/90 mb-12.8">
               Email Address
             </label>
             <input
@@ -218,7 +218,7 @@ export default function CustomerSignupForm() {
           {/* Mobile Number + Gender side by side on sm+ */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-white/90 mb-12.8">
+              <label className="block text-sm font-extrabold text-white/90 mb-12.8">
                 Mobile Number
               </label>
               <input
@@ -233,7 +233,7 @@ export default function CustomerSignupForm() {
               )}
             </div>
             <div>
-              <label className="block text-sm font-medium text-white/90 mb-12.8">
+              <label className="block text-sm font-extrabold text-white/90 mb-12.8">
                 Gender
               </label>
               <select
@@ -254,7 +254,7 @@ export default function CustomerSignupForm() {
 
           {/* Password */}
           <div>
-            <label className="block text-sm font-medium text-white/90 mb-12.8">
+            <label className="block text-sm font-extrabold text-white/90 mb-12.8">
               Password
             </label>
             <div className="relative">
@@ -283,7 +283,7 @@ export default function CustomerSignupForm() {
 
           {/* Confirm password */}
           <div>
-            <label className="block text-sm font-medium text-white/90 mb-12.8">
+            <label className="block text-sm font-extrabold text-white/90 mb-12.8">
               Confirm Password
             </label>
             <input

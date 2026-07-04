@@ -202,7 +202,7 @@ export default function WorkerSignupForm() {
         <h2 className="text-2xl lg:text-3xl font-extrabold text-white tracking-tight mb-3">
           Join HYS Services and Grow Your Business
         </h2>
-        <p className="text-white/50 text-sm leading-relaxed mb-8 max-w-sm">
+        <p className="text-white/80 text-sm leading-relaxed mb-8 max-w-sm">
           Connect with customers, receive service requests, manage bookings,
           and build your professional reputation.
         </p>
@@ -217,7 +217,7 @@ export default function WorkerSignupForm() {
               </span>
               <div>
                 <p className="text-white font-semibold text-sm mb-0.5">{step.title}</p>
-                <p className="text-white/45 text-sm leading-relaxed">{step.desc}</p>
+                <p className="text-white/80 text-sm leading-relaxed">{step.desc}</p>
               </div>
             </div>
           ))}
@@ -269,7 +269,7 @@ export default function WorkerSignupForm() {
 
           {/* Full name */}
           <div>
-            <label className="block text-sm font-medium text-white/90 mb-12.8">
+            <label className="block text-sm font-extrabold text-white/90 mb-12.8">
               Full Name
             </label>
             <input
@@ -285,7 +285,7 @@ export default function WorkerSignupForm() {
 
           {/* Email */}
           <div>
-            <label className="block text-sm font-medium text-white/90 mb-12.8">
+            <label className="block text-sm font-extrabold text-white/90 mb-12.8">
               Email Address
             </label>
             <input
@@ -303,7 +303,7 @@ export default function WorkerSignupForm() {
           {/* Mobile Number + Gender side by side on sm+ */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-white/90 mb-12.8">
+              <label className="block text-sm font-extrabold text-white/90 mb-12.8">
                 Mobile Number
               </label>
               <input
@@ -318,7 +318,7 @@ export default function WorkerSignupForm() {
               )}
             </div>
             <div>
-              <label className="block text-sm font-medium text-white/90 mb-12.8">
+              <label className="block text-sm font-extrabold text-white/90 mb-12.8">
                 Gender
               </label>
               <select
@@ -339,7 +339,7 @@ export default function WorkerSignupForm() {
 
           {/* Password */}
           <div>
-            <label className="block text-sm font-medium text-white/90 mb-12.8">
+            <label className="block text-sm font-extrabold text-white/90 mb-12.8">
               Password
             </label>
             <div className="relative">
@@ -368,7 +368,7 @@ export default function WorkerSignupForm() {
 
           {/* Confirm password */}
           <div>
-            <label className="block text-sm font-medium text-white/90 mb-12.8">
+            <label className="block text-sm font-extrabold text-white/90 mb-12.8">
               Confirm Password
             </label>
             <input
@@ -385,7 +385,7 @@ export default function WorkerSignupForm() {
 
           {/* Service category */}
           <div>
-            <label className="block text-sm font-medium text-white/90 mb-12.8">
+            <label className="block text-sm font-extrabold text-white/90 mb-12.8">
               Your Service Category <span className="text-amber-400">*</span>
             </label>
 
