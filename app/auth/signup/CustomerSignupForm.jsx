@@ -6,8 +6,9 @@ import { useRouter }             from 'next/navigation';
 import { useForm }               from 'react-hook-form';
 import { zodResolver }           from '@hookform/resolvers/zod';
 import { usePublicAuthStore, ROLE_REDIRECTS } from '@/store/publicAuthStore';
+import { useToast }              from '@/components/shared/Toast';
 import { signupSchema }          from '@/lib/validators/schemas';
-import { CheckIcon, ArrowRightIcon, LockIcon } from '@/components/icons';
+import { CheckIcon, ArrowRightIcon, LockIcon, WarningIcon } from '@/components/icons';
 
 /* ── Benefits data ───────────────────────────────────────────────────────── */
 const BENEFITS = [
@@ -60,15 +61,23 @@ function EyeIcon({ open, className = 'w-4 h-4' }) {
 export default function CustomerSignupForm() {
   const router        = useRouter();
   const { signup }    = usePublicAuthStore();
+  const toast          = useToast((s) => s.show);
   const [submitting,   setSubmitting]   = useState(false);
+  const [success,      setSuccess]      = useState(false);
   const [serverError,  setServerError]  = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
   const {
     register,
     handleSubmit,
+    watch,
     formState: { errors },
   } = useForm({
+    // Part 4 UX: validate a field once the person leaves it (onBlur), then
+    // keep re-checking on every keystroke afterwards (onChange) so an error
+    // clears the moment it's fixed — feedback that's present but not naggy.
+    mode: 'onBlur',
+    reValidateMode: 'onChange',
     resolver: zodResolver(signupSchema),
     defaultValues: {
       name:            '',
@@ -81,7 +90,15 @@ export default function CustomerSignupForm() {
     },
   });
 
+  const password = watch('password') || '';
+  const passwordChecks = [
+    { label: 'At least 8 characters', met: password.length >= 8 },
+    { label: 'One number',            met: /\d/.test(password) },
+    { label: 'One uppercase letter',  met: /[A-Z]/.test(password) },
+  ];
+
   async function onSubmit(data) {
+    if (submitting || success) return; // guard against double-submit
     setSubmitting(true);
     setServerError('');
     try {
@@ -95,7 +112,14 @@ export default function CustomerSignupForm() {
         categoryId:   '',
         categoryName: '',
       });
-      router.replace(ROLE_REDIRECTS.customer ?? '/customer-dashboard');
+      // Part 4 UX: confirm success before navigating away, rather than an
+      // abrupt redirect. The toast is mounted globally (app/layout.jsx) so
+      // it keeps showing for a moment after landing on the dashboard too.
+      setSuccess(true);
+      toast('Your customer account has been created!', 'success');
+      setTimeout(() => {
+        router.replace(ROLE_REDIRECTS.customer ?? '/customer-dashboard');
+      }, 900);
     } catch (err) {
       const msg = err.message ?? '';
       if (msg.includes('email-already-in-use')) {
@@ -105,15 +129,17 @@ export default function CustomerSignupForm() {
       } else {
         setServerError(msg || 'Something went wrong. Please try again.');
       }
-    } finally {
       setSubmitting(false);
     }
   }
 
+  const busy = submitting || success;
+
   const inputCls =
     'w-full px-4 py-3 rounded-xl bg-white/10 border border-white/15 text-white text-sm ' +
     'placeholder-white/35 focus:outline-none focus:ring-2 focus:ring-emerald-400/50 ' +
-    'focus:border-transparent transition-colors';
+    'focus:border-transparent transition-colors ' +
+    'disabled:opacity-50 disabled:cursor-not-allowed';
 
   return (
     <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-[1.05fr_1fr]
@@ -165,6 +191,10 @@ export default function CustomerSignupForm() {
       <div className="bg-white/[0.05] border border-white/10
                        lg:border-y-0 lg:border-r-0 rounded-3xl lg:rounded-none
                        p-7 sm:p-10 lg:p-14">
+
+        {/* Part 4 — premium accent bar */}
+        <div className="h-1 w-16 rounded-full bg-gradient-to-r from-emerald-400 to-emerald-200 mb-6" />
+
         <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight mb-2">
           Create Your Customer Account
         </h1>
@@ -172,15 +202,28 @@ export default function CustomerSignupForm() {
           Takes less than a minute — no credit card required.
         </p>
 
-        {serverError && (
-          <div className="mb-5 rounded-xl bg-red-500/15 border border-red-500/30
-                          px-4 py-3 text-red-300 text-sm">
-            {serverError}
+        {/* Part 4 — server error banner, smoothly collapses in/out */}
+        <div
+          className={`grid transition-all duration-300 ease-out ${
+            serverError ? 'grid-rows-[1fr] opacity-100 mb-5' : 'grid-rows-[0fr] opacity-0'
+          }`}
+        >
+          <div className="overflow-hidden">
+            <div className="rounded-xl bg-red-500/15 border border-red-500/30
+                            px-4 py-3 text-red-300 text-sm flex items-start gap-2">
+              <WarningIcon className="w-4 h-4 shrink-0 mt-0.5" />
+              {serverError}
+            </div>
           </div>
-        )}
+        </div>
 
-        <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
+        <form onSubmit={handleSubmit(onSubmit)} noValidate aria-busy={busy} className="space-y-4">
           <input type="hidden" {...register('role')} />
+
+          {/* Part 4 — field grouping: Personal Details */}
+          <p className="text-[11px] font-bold uppercase tracking-[0.15em] text-white/40">
+            Personal Details
+          </p>
 
           {/* Full name */}
           <div>
@@ -192,9 +235,13 @@ export default function CustomerSignupForm() {
               placeholder="Your full name"
               className={inputCls}
               autoComplete="name"
+              disabled={busy}
             />
             {errors.name && (
-              <p className="mt-1 text-xs text-red-400">{errors.name.message}</p>
+              <p className="mt-1 flex items-center gap-1 text-xs text-red-400">
+                <WarningIcon className="w-3.5 h-3.5 shrink-0" />
+                {errors.name.message}
+              </p>
             )}
           </div>
 
@@ -209,9 +256,13 @@ export default function CustomerSignupForm() {
               placeholder="you@example.com"
               className={inputCls}
               autoComplete="email"
+              disabled={busy}
             />
             {errors.email && (
-              <p className="mt-1 text-xs text-red-400">{errors.email.message}</p>
+              <p className="mt-1 flex items-center gap-1 text-xs text-red-400">
+                <WarningIcon className="w-3.5 h-3.5 shrink-0" />
+                {errors.email.message}
+              </p>
             )}
           </div>
 
@@ -227,9 +278,13 @@ export default function CustomerSignupForm() {
                 placeholder="+91 98765 43210"
                 className={inputCls}
                 autoComplete="tel"
+                disabled={busy}
               />
               {errors.phone && (
-                <p className="mt-1 text-xs text-red-400">{errors.phone.message}</p>
+                <p className="mt-1 flex items-center gap-1 text-xs text-red-400">
+                  <WarningIcon className="w-3.5 h-3.5 shrink-0" />
+                  {errors.phone.message}
+                </p>
               )}
             </div>
             <div>
@@ -239,6 +294,7 @@ export default function CustomerSignupForm() {
               <select
                 {...register('gender')}
                 className={`${inputCls} appearance-none`}
+                disabled={busy}
               >
                 {GENDER_OPTIONS.map((o) => (
                   <option key={o.value} value={o.value} className="bg-gray-900">
@@ -247,9 +303,20 @@ export default function CustomerSignupForm() {
                 ))}
               </select>
               {errors.gender && (
-                <p className="mt-1 text-xs text-red-400">{errors.gender.message}</p>
+                <p className="mt-1 flex items-center gap-1 text-xs text-red-400">
+                  <WarningIcon className="w-3.5 h-3.5 shrink-0" />
+                  {errors.gender.message}
+                </p>
               )}
             </div>
+          </div>
+
+          {/* Part 4 — field grouping: Account Security */}
+          <div className="pt-2">
+            <div className="border-t border-white/10 mb-4" />
+            <p className="text-[11px] font-bold uppercase tracking-[0.15em] text-white/40 mb-1">
+              Account Security
+            </p>
           </div>
 
           {/* Password */}
@@ -264,20 +331,52 @@ export default function CustomerSignupForm() {
                 placeholder="Create a password"
                 className={`${inputCls} pr-11`}
                 autoComplete="new-password"
+                disabled={busy}
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((v) => !v)}
+                disabled={busy}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-white/30
-                           hover:text-white/60 transition-colors"
+                           hover:text-white/60 transition-colors
+                           disabled:opacity-50 disabled:cursor-not-allowed"
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
               >
                 <EyeIcon open={showPassword} />
               </button>
             </div>
-            <p className="mt-1.5 text-xs text-white/30">At least 8 characters</p>
+
+            {/* Part 4 — live password requirements checklist */}
+            <div
+              className={`grid transition-all duration-300 ease-out ${
+                password.length > 0 ? 'grid-rows-[1fr] opacity-100 mt-2' : 'grid-rows-[0fr] opacity-0'
+              }`}
+            >
+              <div className="overflow-hidden">
+                <ul className="space-y-1">
+                  {passwordChecks.map((c) => (
+                    <li
+                      key={c.label}
+                      className={`flex items-center gap-1.5 text-xs transition-colors ${
+                        c.met ? 'text-emerald-300' : 'text-white/40'
+                      }`}
+                    >
+                      <CheckIcon className="w-3 h-3 shrink-0" />
+                      {c.label}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
+            {password.length === 0 && (
+              <p className="mt-1.5 text-xs text-white/30">At least 8 characters</p>
+            )}
             {errors.password && (
-              <p className="mt-1 text-xs text-red-400">{errors.password.message}</p>
+              <p className="mt-1 flex items-center gap-1 text-xs text-red-400">
+                <WarningIcon className="w-3.5 h-3.5 shrink-0" />
+                {errors.password.message}
+              </p>
             )}
           </div>
 
@@ -292,22 +391,34 @@ export default function CustomerSignupForm() {
               placeholder="Repeat password"
               className={inputCls}
               autoComplete="new-password"
+              disabled={busy}
             />
             {errors.confirmPassword && (
-              <p className="mt-1 text-xs text-red-400">{errors.confirmPassword.message}</p>
+              <p className="mt-1 flex items-center gap-1 text-xs text-red-400">
+                <WarningIcon className="w-3.5 h-3.5 shrink-0" />
+                {errors.confirmPassword.message}
+              </p>
             )}
           </div>
 
           {/* Submit */}
           <button
             type="submit"
-            disabled={submitting}
-            className="w-full py-4 mt-2 bg-emerald-600 hover:bg-emerald-700 text-white
-                       font-bold text-base rounded-xl transition-all
-                       disabled:opacity-40 disabled:cursor-not-allowed
-                       flex items-center justify-center gap-2"
+            disabled={busy}
+            className={`w-full py-4 mt-2 text-white font-bold text-base rounded-xl
+                       transition-all disabled:cursor-not-allowed
+                       flex items-center justify-center gap-2 ${
+                         success
+                           ? 'bg-emerald-500'
+                           : 'bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40'
+                       }`}
           >
-            {submitting ? (
+            {success ? (
+              <>
+                <CheckIcon className="w-5 h-5" />
+                Account created! Redirecting…
+              </>
+            ) : submitting ? (
               <>
                 <span className="w-5 h-5 border-2 border-white/30 border-t-white
                                  rounded-full animate-spin" />
