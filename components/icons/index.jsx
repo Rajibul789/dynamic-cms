@@ -480,3 +480,167 @@ export function BugIcon({ className = 'w-5 h-5' }) {
     </svg>
   );
 }
+
+/* ── Part 5: added to replace emoji across the admin panel ────────────────── */
+
+export function FolderIcon({ className = 'w-5 h-5' }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24"
+         stroke="currentColor" strokeWidth={1.75}>
+      <path strokeLinecap="round" strokeLinejoin="round"
+        d="M2.25 12.75V12A2.25 2.25 0 014.5 9.75h15A2.25 2.25 0 0121.75 12v6.75a2.25 2.25 0 01-2.25 2.25H4.5a2.25 2.25 0 01-2.25-2.25V6.75A2.25 2.25 0 014.5 4.5h4.372a2.25 2.25 0 011.591.659l1.132 1.13a2.25 2.25 0 001.591.66h4.314a2.25 2.25 0 012.25 2.25v1.5" />
+    </svg>
+  );
+}
+
+export function ClockIcon({ className = 'w-5 h-5' }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24"
+         stroke="currentColor" strokeWidth={1.75}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M12 6.75v5.25l3.5 2M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+    </svg>
+  );
+}
+
+export function CarIcon({ className = 'w-5 h-5' }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24"
+         stroke="currentColor" strokeWidth={1.75}>
+      <path strokeLinecap="round" strokeLinejoin="round"
+        d="M3.75 15.75h16.5M4.5 15.75l1.432-6.152A2.25 2.25 0 018.11 7.875h7.78a2.25 2.25 0 012.178 1.723l1.432 6.152M4.5 15.75v3a.75.75 0 00.75.75h1.5a.75.75 0 00.75-.75v-1.5m10.5 1.5v1.5a.75.75 0 00.75.75h1.5a.75.75 0 00.75-.75v-3" />
+      <circle cx="7.5" cy="15.75" r="1.5" />
+      <circle cx="16.5" cy="15.75" r="1.5" />
+    </svg>
+  );
+}
+
+export function LeafIcon({ className = 'w-5 h-5' }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24"
+         stroke="currentColor" strokeWidth={1.75}>
+      <path strokeLinecap="round" strokeLinejoin="round"
+        d="M20.25 4.5c.414 8.284-4.5 15-11.25 15-3 0-5.25-1.5-5.25-1.5s.75-6 6-10.5c3.694-3.152 8.25-3.75 10.5-3z" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 19.5c3-3.75 6-6.75 10.5-10.5" />
+    </svg>
+  );
+}
+
+export function LaptopIcon({ className = 'w-5 h-5' }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24"
+         stroke="currentColor" strokeWidth={1.75}>
+      <path strokeLinecap="round" strokeLinejoin="round"
+        d="M5.25 6.75h13.5a1.5 1.5 0 011.5 1.5v6.75h-16.5V8.25a1.5 1.5 0 011.5-1.5zM2.25 18.75h19.5M9.75 18.75l.375-2.25h3.75l.375 2.25" />
+    </svg>
+  );
+}
+
+export function PaletteIcon({ className = 'w-5 h-5' }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24"
+         stroke="currentColor" strokeWidth={1.75}>
+      <path strokeLinecap="round" strokeLinejoin="round"
+        d="M21 12c0 4.556-4.03 8.25-9 8.25-.98 0-1.92-.144-2.8-.41-.494-.15-.99.09-1.212.554l-.176.368a1.125 1.125 0 01-1.978-.062 8.987 8.987 0 01-.834-2.59c-.098-.55-.564-.985-1.124-.985A5.25 5.25 0 013 12C3 7.444 7.03 3.75 12 3.75S21 7.444 21 12z" />
+      <circle cx="8.5" cy="11" r="0.9" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="8.5" r="0.9" fill="currentColor" stroke="none" />
+      <circle cx="15.5" cy="11" r="0.9" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+export function BoxIcon({ className = 'w-5 h-5' }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24"
+         stroke="currentColor" strokeWidth={1.75}>
+      <path strokeLinecap="round" strokeLinejoin="round"
+        d="M21 7.5l-9-4.5-9 4.5m18 0l-9 4.5m9-4.5v9l-9 4.5M3 7.5l9 4.5M3 7.5v9l9 4.5m0-9v9" />
+    </svg>
+  );
+}
+
+export function FoodIcon({ className = 'w-5 h-5' }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24"
+         stroke="currentColor" strokeWidth={1.75}>
+      <path strokeLinecap="round" strokeLinejoin="round"
+        d="M8.25 3.75v6a2.25 2.25 0 002.25 2.25v0a2.25 2.25 0 002.25-2.25v-6M8.25 3.75v3M10.5 3.75v3M10.5 12v8.25M15.75 3.75c-1.243 0-2.25 1.679-2.25 3.75s1.007 3.75 2.25 3.75m0-7.5c1.243 0 2.25 1.679 2.25 3.75s-1.007 3.75-2.25 3.75m0-7.5v16.5" />
+    </svg>
+  );
+}
+
+export function ScissorsIcon({ className = 'w-5 h-5' }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24"
+         stroke="currentColor" strokeWidth={1.75}>
+      <circle cx="6" cy="6.75" r="2.25" />
+      <circle cx="6" cy="17.25" r="2.25" />
+      <path strokeLinecap="round" strokeLinejoin="round"
+        d="M7.848 8.4L19.5 19.5m0-15L7.848 15.6" />
+    </svg>
+  );
+}
+
+export function PawIcon({ className = 'w-5 h-5' }) {
+  return (
+    <svg className={className} fill="currentColor" viewBox="0 0 24 24" stroke="none">
+      <ellipse cx="12" cy="16.5" rx="4.25" ry="3.5" />
+      <ellipse cx="6.25" cy="10.5" rx="1.9" ry="2.4" />
+      <ellipse cx="10.25" cy="7" rx="1.9" ry="2.4" />
+      <ellipse cx="13.75" cy="7" rx="1.9" ry="2.4" />
+      <ellipse cx="17.75" cy="10.5" rx="1.9" ry="2.4" />
+    </svg>
+  );
+}
+
+export function FitnessIcon({ className = 'w-5 h-5' }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24"
+         stroke="currentColor" strokeWidth={1.75}>
+      <path strokeLinecap="round" strokeLinejoin="round"
+        d="M3 12h1.5m0 0v-3m0 3v3m0-3h3m9 0h3m0 0v-3m0 3v3m0-3h1.5M7.5 12h9" />
+      <rect x="4.5" y="9.75" width="1.5" height="4.5" rx="0.5" />
+      <rect x="18" y="9.75" width="1.5" height="4.5" rx="0.5" />
+    </svg>
+  );
+}
+
+export function CartIcon({ className = 'w-5 h-5' }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24"
+         stroke="currentColor" strokeWidth={1.75}>
+      <path strokeLinecap="round" strokeLinejoin="round"
+        d="M2.25 3h1.386c.51 0 .955.343 1.087.835l.383 1.437M7.5 14.25a3 3 0 00-3 3h15.75m-12.75-3h11.218c1.121-2.3 2.1-4.684 2.924-7.138a60.114 60.114 0 00-16.536-1.84M7.5 14.25L5.106 5.272M6 20.25a.75.75 0 11-1.5 0 .75.75 0 011.5 0zm12.75 0a.75.75 0 11-1.5 0 .75.75 0 011.5 0z" />
+    </svg>
+  );
+}
+
+export function CodeIcon({ className = 'w-5 h-5' }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24"
+         stroke="currentColor" strokeWidth={1.75}>
+      <path strokeLinecap="round" strokeLinejoin="round"
+        d="M17.25 6.75L22.5 12l-5.25 5.25m-10.5 0L1.5 12l5.25-5.25m7.5-3l-4.5 16.5" />
+    </svg>
+  );
+}
+
+export function LayoutIcon({ className = 'w-5 h-5' }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24"
+         stroke="currentColor" strokeWidth={1.75}>
+      <rect x="3" y="4.5" width="18" height="15" rx="1.5" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M7 10.5h7M7 13.5h4" />
+      <rect x="7" y="15.75" width="5" height="2" rx="0.5" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+export function TextIcon({ className = 'w-5 h-5' }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24"
+         stroke="currentColor" strokeWidth={1.75}>
+      <path strokeLinecap="round" strokeLinejoin="round"
+        d="M4.5 6.75h15M4.5 12h15M4.5 17.25h9" />
+    </svg>
+  );
+}

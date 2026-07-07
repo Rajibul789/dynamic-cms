@@ -8,6 +8,7 @@ import { useContentStore }                           from '@/store/contentStore'
 import { useToast }                                  from '@/components/shared/Toast';
 import SectionEditor                                 from '@/components/admin/SectionEditor';
 import { pageSchema, slugRegex }                     from '@/lib/validators/schemas';
+import { WarningIcon }                               from '@/components/icons';
 
 function generateSlug(title) {
   return title
@@ -170,7 +171,7 @@ export default function PageEditorForm({ page }) {
       {staleWarning && (
         <div className="flex items-start gap-3 bg-amber-500/10 border border-amber-500/30
                         rounded-xl px-4 py-3 animate-fade-in">
-          <span className="text-amber-400 text-xl shrink-0">⚠</span>
+          <WarningIcon className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
           <div className="flex-1">
             <p className="font-semibold text-amber-300">Page modified by another user</p>
             <p className="text-amber-300/70 text-xs mt-0.5">

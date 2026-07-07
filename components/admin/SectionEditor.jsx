@@ -17,6 +17,10 @@ import {
   sortableKeyboardCoordinates,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import {
+  LayoutIcon, TextIcon, MediaIcon, PhoneIcon, CodeIcon,
+  InfoIcon, WarningIcon, MailIcon, LocationIcon,
+} from '@/components/icons';
 
 // ── Default field values ───────────────────────────────────────────────────
 
@@ -29,11 +33,11 @@ const TYPE_DEFAULTS = {
 };
 
 const TYPE_META = {
-  hero:    { label: 'Hero Banner',    emoji: '🦸', desc: 'Full-width banner with headline and CTA' },
-  text:    { label: 'Text Block',     emoji: '📝', desc: 'Heading with rich body content'          },
-  gallery: { label: 'Image Gallery',  emoji: '🖼',  desc: 'Grid of images with captions'           },
-  contact: { label: 'Contact Info',   emoji: '📞', desc: 'Email, phone, and address'               },
-  custom:  { label: 'Custom HTML',    emoji: '⚙️', desc: 'Raw HTML (script tags are stripped)'    },
+  hero:    { label: 'Hero Banner',    Icon: LayoutIcon, desc: 'Full-width banner with headline and CTA' },
+  text:    { label: 'Text Block',     Icon: TextIcon,   desc: 'Heading with rich body content'          },
+  gallery: { label: 'Image Gallery',  Icon: MediaIcon,  desc: 'Grid of images with captions'            },
+  contact: { label: 'Contact Info',   Icon: PhoneIcon,  desc: 'Email, phone, and address'               },
+  custom:  { label: 'Custom HTML',    Icon: CodeIcon,   desc: 'Raw HTML (script tags are stripped)'     },
 };
 
 // ── Shared styles ──────────────────────────────────────────────────────────
@@ -239,8 +243,9 @@ function SectionFields({ section, onUpdate }) {
         <div className="space-y-2">
           <label className={labelCls}>
             Custom HTML
-            <span className="ml-2 text-amber-400 font-normal normal-case">
-              ⚠ Script tags are stripped on render
+            <span className="ml-2 text-amber-400 font-normal normal-case inline-flex items-center gap-1">
+              <WarningIcon className="w-3.5 h-3.5" />
+              Script tags are stripped on render
             </span>
           </label>
           <textarea
@@ -324,9 +329,21 @@ function SectionPreview({ section }) {
     case 'contact':
       return (
         <div className="text-xs text-admin-muted space-y-0.5">
-          {section.email   && <p>✉ {section.email}</p>}
-          {section.phone   && <p>📞 {section.phone}</p>}
-          {section.address && <p>📍 {section.address}</p>}
+          {section.email   && (
+            <p className="flex items-center gap-1.5">
+              <MailIcon className="w-3.5 h-3.5 shrink-0" /> {section.email}
+            </p>
+          )}
+          {section.phone   && (
+            <p className="flex items-center gap-1.5">
+              <PhoneIcon className="w-3.5 h-3.5 shrink-0" /> {section.phone}
+            </p>
+          )}
+          {section.address && (
+            <p className="flex items-center gap-1.5">
+              <LocationIcon className="w-3.5 h-3.5 shrink-0" /> {section.address}
+            </p>
+          )}
           {!section.email && !section.phone && !section.address && (
             <p className="italic">No contact info yet</p>
           )}
@@ -362,7 +379,7 @@ function SortableSection({ section, onUpdate, onRemove, expanded, onToggle }) {
     zIndex:     isDragging ? 50 : 'auto',
   };
 
-  const meta = TYPE_META[section.type] ?? { label: section.type, emoji: '❓' };
+  const meta = TYPE_META[section.type] ?? { label: section.type, Icon: InfoIcon };
 
   return (
     <div
@@ -393,8 +410,9 @@ function SortableSection({ section, onUpdate, onRemove, expanded, onToggle }) {
         </button>
 
         <div className="flex-1 min-w-0">
-          <span className="text-sm font-semibold text-admin-text">
-            {meta.emoji} {meta.label}
+          <span className="flex items-center gap-2 text-sm font-semibold text-admin-text">
+            <meta.Icon className="w-4 h-4 text-admin-muted shrink-0" />
+            {meta.label}
           </span>
           {!expanded && (
             <p className="text-xs text-admin-muted truncate mt-0.5">
@@ -534,7 +552,7 @@ export default function SectionEditor({ sections = [], onChange }) {
         </DndContext>
       ) : (
         <div className="border-2 border-dashed border-admin-border rounded-xl p-10 text-center">
-          <p className="text-4xl mb-3">📋</p>
+          <LayoutIcon className="w-10 h-10 mb-3 mx-auto text-admin-muted/40" />
           <p className="text-admin-muted font-medium">No sections yet</p>
           <p className="text-admin-muted/60 text-sm mt-1">Add a section below to build your page</p>
         </div>
@@ -546,7 +564,7 @@ export default function SectionEditor({ sections = [], onChange }) {
           Add Section
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-          {Object.entries(TYPE_META).map(([type, { label, emoji, desc }]) => (
+          {Object.entries(TYPE_META).map(([type, { label, Icon, desc }]) => (
             <button
               key={type}
               type="button"
@@ -555,7 +573,11 @@ export default function SectionEditor({ sections = [], onChange }) {
                          text-left hover:border-brand-500/50 hover:bg-brand-600/5
                          transition-all duration-150 group"
             >
-              <span className="text-xl group-hover:scale-110 transition-transform">{emoji}</span>
+              <span className="w-9 h-9 rounded-lg bg-brand-600/10 text-brand-400 shrink-0
+                                flex items-center justify-center
+                                group-hover:scale-110 group-hover:bg-brand-600/15 transition-all">
+                <Icon className="w-5 h-5" />
+              </span>
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-admin-text group-hover:text-brand-400 transition-colors">
                   {label}
@@ -570,7 +592,7 @@ export default function SectionEditor({ sections = [], onChange }) {
       {sections.length > 0 && (
         <p className="text-xs text-admin-muted text-center">
           {sections.length} section{sections.length !== 1 ? 's' : ''} —
-          drag the ⠿ handle to reorder
+          drag using the handle to reorder
         </p>
       )}
     </div>

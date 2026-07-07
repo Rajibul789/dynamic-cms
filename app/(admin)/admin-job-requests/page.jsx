@@ -4,7 +4,7 @@ import { useEffect, useState, useMemo } from 'react';
 import { useJobRequestStore }           from '@/store/jobRequestStore';
 import LoadingSpinner                   from '@/components/shared/LoadingSpinner';
 import { formatPrice }                  from '@/lib/pricing';
-import { RefreshIcon, SearchIcon }      from '@/components/icons';
+import { RefreshIcon, SearchIcon, BookingIcon } from '@/components/icons';
 
 const STATUS_STYLES = {
   open:     { label: 'Open',     cls: 'bg-amber-500/10  text-amber-400  border-amber-500/20'  },
@@ -125,7 +125,7 @@ export default function AdminJobRequestsPage() {
       {/* Empty */}
       {!allRequestsLoading && filtered.length === 0 && (
         <div className="bg-admin-card border border-admin-border rounded-2xl p-12 text-center">
-          <p className="text-5xl mb-4">📋</p>
+          <BookingIcon className="w-12 h-12 mb-4 mx-auto text-admin-muted/40" />
           <p className="text-admin-muted">
             {search ? 'No requests match the search' : 'No job requests yet'}
           </p>

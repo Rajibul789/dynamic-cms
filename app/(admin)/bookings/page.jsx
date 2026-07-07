@@ -4,6 +4,7 @@ import { useEffect, useState }  from 'react';
 import { useBookingStore }      from '@/store/bookingStore';
 import LoadingSpinner           from '@/components/shared/LoadingSpinner';
 import { formatPrice }          from '@/lib/payment';
+import { BookingIcon, ClockIcon, CheckIcon, PaymentIcon } from '@/components/icons';
 
 const STATUS_STYLES = {
   pending:     'bg-amber-500/10  text-amber-400  border-amber-500/20',
@@ -72,13 +73,13 @@ export default function AdminBookingsPage() {
       {/* Stats */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         {[
-          { label: 'Total Bookings',    value: allBookings.length, icon: '📋' },
-          { label: 'Pending',           value: pendingCount,        icon: '⏳' },
-          { label: 'Completed',         value: completedCount,      icon: '✅' },
-          { label: 'Platform Revenue',  value: formatPrice(revenue), icon: '💰' },
+          { label: 'Total Bookings',    value: allBookings.length, icon: <BookingIcon className="w-6 h-6" /> },
+          { label: 'Pending',           value: pendingCount,        icon: <ClockIcon className="w-6 h-6" /> },
+          { label: 'Completed',         value: completedCount,      icon: <CheckIcon className="w-6 h-6" /> },
+          { label: 'Platform Revenue',  value: formatPrice(revenue), icon: <PaymentIcon className="w-6 h-6" /> },
         ].map(({ label, value, icon }) => (
           <div key={label} className="bg-admin-card border border-admin-border rounded-2xl p-5">
-            <p className="text-2xl mb-2">{icon}</p>
+            <div className="mb-2 text-admin-muted">{icon}</div>
             <p className="text-2xl font-bold text-admin-text">{value}</p>
             <p className="text-admin-muted text-xs font-medium mt-0.5">{label}</p>
           </div>
@@ -125,7 +126,7 @@ export default function AdminBookingsPage() {
       {/* Empty */}
       {!allBookingsLoading && filtered.length === 0 && (
         <div className="bg-admin-card border border-admin-border rounded-2xl p-12 text-center">
-          <p className="text-5xl mb-4">📋</p>
+          <BookingIcon className="w-12 h-12 mb-4 mx-auto text-admin-muted/40" />
           <p className="text-admin-muted">
             {search ? 'No bookings match the search' : 'No bookings yet'}
           </p>

@@ -20,7 +20,7 @@
  */
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { BugIcon }                                    from '@/components/icons';
+import { BugIcon, CheckIcon }                         from '@/components/icons';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -316,7 +316,12 @@ function DetailPanel({ report, onClose, onUpdate }) {
             ? { background: 'rgba(22,163,74,0.2)',  color: '#4ade80' }
             : { background: '#4f46e5',               color: '#fff', opacity: saving ? 0.6 : 1 }}
         >
-          {saving ? 'Saving…' : saved ? '✅ Saved' : 'Save Changes'}
+          {saving ? 'Saving…' : saved ? (
+            <span className="inline-flex items-center gap-1.5">
+              <CheckIcon className="w-4 h-4" />
+              Saved
+            </span>
+          ) : 'Save Changes'}
         </button>
       </div>
     </div>

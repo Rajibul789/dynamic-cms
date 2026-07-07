@@ -13,6 +13,7 @@ import {
   ALLOWED_MIME_TYPES,
   MAX_FILE_SIZE_BYTES,
 }                                          from '@/lib/validators/schemas';
+import { MediaIcon, PageIcon, FolderIcon, CopyIcon, TrashIcon } from '@/components/icons';
 
 const MEDIA_PAGE_SIZE = 30;
 
@@ -46,8 +47,12 @@ const MediaItem = memo(function MediaItem({ item, onCopy, onDelete }) {
           />
         </>
       ) : (
-        <div className="w-full h-full flex items-center justify-center text-4xl">
-          {imageError ? '🖼' : item.mimeType === 'application/pdf' ? '📄' : '📁'}
+        <div className="w-full h-full flex items-center justify-center text-admin-muted/50">
+          {imageError
+            ? <MediaIcon className="w-8 h-8" />
+            : item.mimeType === 'application/pdf'
+              ? <PageIcon className="w-8 h-8" />
+              : <FolderIcon className="w-8 h-8" />}
         </div>
       )}
 
@@ -66,7 +71,7 @@ const MediaItem = memo(function MediaItem({ item, onCopy, onDelete }) {
                        backdrop-blur-sm transition-colors"
             title="Copy URL"
           >
-            📋
+            <CopyIcon className="w-4 h-4" />
           </button>
           <button
             onClick={() => onDelete(item)}
@@ -74,7 +79,7 @@ const MediaItem = memo(function MediaItem({ item, onCopy, onDelete }) {
                        backdrop-blur-sm transition-colors"
             title="Delete"
           >
-            🗑
+            <TrashIcon className="w-4 h-4" />
           </button>
         </div>
       </div>
@@ -242,7 +247,7 @@ export default function MediaPage() {
                       ? 'border-brand-500 bg-brand-600/5'
                       : 'border-admin-border hover:border-admin-muted/50'}`}
       >
-        <p className="text-3xl mb-2">🖼</p>
+        <MediaIcon className="w-8 h-8 mb-2 mx-auto text-admin-muted/60" />
         <p className="text-admin-muted font-medium">
           Drag files here or{' '}
           <label htmlFor="file-input" className="text-brand-400 hover:text-brand-300
@@ -277,7 +282,7 @@ export default function MediaPage() {
         <MediaGridSkeleton count={15} />
       ) : filteredMedia.length === 0 ? (
         <div className="bg-admin-card border border-admin-border rounded-2xl p-12 text-center">
-          <p className="text-5xl mb-4">🖼</p>
+          <MediaIcon className="w-12 h-12 mb-4 mx-auto text-admin-muted/40" />
           <p className="text-admin-muted font-medium">
             {search ? `No files matching "${search}"` : 'No files uploaded yet'}
           </p>

@@ -5,6 +5,7 @@ import { useUserStore }         from '@/store/userStore';
 import { useToast }             from '@/components/shared/Toast';
 import { useConfirm }           from '@/components/shared/ConfirmDialog';
 import LoadingSpinner           from '@/components/shared/LoadingSpinner';
+import { LockIcon, UserIcon }   from '@/components/icons';
 
 const ROLE_STYLES = {
   customer:   'bg-blue-500/10   text-blue-400   border-blue-500/20',
@@ -81,7 +82,7 @@ export default function UsersAdminPage() {
       {/* ⚠️ Security notice — passwords never stored in Firestore */}
       <div className="flex items-start gap-3 bg-admin-card border border-admin-border
                       rounded-xl px-4 py-3">
-        <span className="text-amber-400 text-lg shrink-0">🔒</span>
+        <LockIcon className="w-5 h-5 text-amber-400 shrink-0" />
         <p className="text-admin-muted text-xs leading-relaxed">
           <strong className="text-admin-text">Security:</strong> Passwords are managed
           exclusively by Firebase Authentication and are never stored in Firestore.
@@ -135,7 +136,7 @@ export default function UsersAdminPage() {
         <div className="bg-admin-card border border-admin-border rounded-2xl overflow-hidden">
           {filtered.length === 0 ? (
             <div className="p-12 text-center">
-              <p className="text-5xl mb-4">👤</p>
+              <UserIcon className="w-12 h-12 mb-4 mx-auto text-admin-muted/40" />
               <p className="text-admin-muted">
                 {search ? 'No users match the search' : 'No users registered yet'}
               </p>

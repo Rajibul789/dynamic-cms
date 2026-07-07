@@ -11,7 +11,7 @@ const ACCENT_STYLES = {
 function StatsCard({
   label,
   value,
-  icon,
+  icon,       // Part 5: pass an SVG icon element, e.g. <UserIcon className="w-5 h-5" /> — not an emoji string
   sub,
   trend,
   trendValue,
@@ -28,7 +28,7 @@ function StatsCard({
                      hover:border-white/10 hover:shadow-card-hover hover:-translate-y-0.5">
       <div className={`p-3 rounded-xl ${accent.bg} ring-1 ${accent.ring} shrink-0
                        transition-transform duration-200 group-hover:scale-110`}>
-        <span className={`text-xl ${accent.text}`}>{icon}</span>
+        <span className={accent.text}>{icon}</span>
       </div>
 
       <div className="min-w-0 flex-1">

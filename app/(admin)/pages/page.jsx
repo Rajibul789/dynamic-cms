@@ -7,6 +7,7 @@ import { useToast }                                   from '@/components/shared/
 import { useConfirm }                                 from '@/components/shared/ConfirmDialog';
 import LoadingSpinner, { TableRowSkeleton }           from '@/components/shared/LoadingSpinner';
 import { useAuthStore }                               from '@/store/authStore';
+import { TrashIcon, PageIcon }                        from '@/components/icons';
 
 const PAGE_SIZE = 20;
 
@@ -116,9 +117,11 @@ export default function PagesAdminPage() {
           <Link
             href="/pages/trash"
             className="px-4 py-2.5 bg-admin-card border border-admin-border rounded-xl
-                       text-admin-muted hover:text-admin-text text-sm font-medium transition-colors"
+                       text-admin-muted hover:text-admin-text text-sm font-medium transition-colors
+                       flex items-center gap-2"
           >
-            🗑 Trash
+            <TrashIcon className="w-4 h-4" />
+            Trash
           </Link>
           <Link
             href="/pages/new"
@@ -179,7 +182,7 @@ export default function PagesAdminPage() {
           </table>
         ) : paginatedPages.length === 0 ? (
           <div className="p-12 text-center">
-            <p className="text-5xl mb-4">📄</p>
+            <PageIcon className="w-12 h-12 mb-4 mx-auto text-admin-muted/40" />
             <p className="text-admin-muted font-medium">
               {search ? `No pages matching "${search}"` : 'No pages yet'}
             </p>

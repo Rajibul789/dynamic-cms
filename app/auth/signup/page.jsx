@@ -1,16 +1,9 @@
 import { Suspense } from 'react';
-import SignupForm         from './SignupForm';
 import CustomerSignupForm from './CustomerSignupForm';
 
 export const metadata = { title: 'Create Your Customer Account — HYS Services' };
 
-export default function SignupPage({ searchParams }) {
-  // /auth/signup is the canonical customer signup route (Part 2).
-  // ?role=worker is a temporary bridge to the old combined form, used only
-  // by /worker/signup's redirect until Part 3 rebuilds that page properly —
-  // remove this branch once Part 3 ships.
-  const isWorkerBridge = searchParams?.role === 'worker';
-
+export default function SignupPage() {
   return (
     <div
       className="min-h-screen flex items-center justify-center px-4 py-12"
@@ -26,7 +19,7 @@ export default function SignupPage({ searchParams }) {
           </div>
         }
       >
-        {isWorkerBridge ? <SignupForm /> : <CustomerSignupForm />}
+        <CustomerSignupForm />
       </Suspense>
     </div>
   );

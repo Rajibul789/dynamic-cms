@@ -6,6 +6,7 @@ import { useAuthStore }                  from '@/store/authStore';
 import { useToast }                      from '@/components/shared/Toast';
 import { useConfirm }                    from '@/components/shared/ConfirmDialog';
 import { ALLOWED_MIME_TYPES, MAX_FILE_SIZE_BYTES } from '@/lib/validators/schemas';
+import { FolderIcon, PageIcon, CheckIcon } from '@/components/icons';
 
 function formatBytes(bytes) {
   if (bytes < 1024)         return `${bytes} B`;
@@ -142,7 +143,7 @@ export default function MediaUploader({ onSelect }) {
           </div>
         ) : (
           <>
-            <div className="text-4xl mb-3">📁</div>
+            <FolderIcon className="w-10 h-10 mb-3 mx-auto text-admin-muted/60" />
             <p className="text-admin-text font-medium">Drop a file here or click to browse</p>
             <p className="text-admin-muted text-xs mt-1">Images and PDFs — max 5 MB</p>
           </>
@@ -202,7 +203,7 @@ export default function MediaUploader({ onSelect }) {
                   />
                 ) : (
                   <div className="w-full h-full flex flex-col items-center justify-center gap-2 p-3">
-                    <span className="text-3xl">📄</span>
+                    <PageIcon className="w-7 h-7 text-admin-muted/60" />
                     <span className="text-xs text-admin-muted text-center truncate w-full">
                       {item.filename}
                     </span>
@@ -222,9 +223,15 @@ export default function MediaUploader({ onSelect }) {
                   )}
                   <button
                     onClick={() => copyUrl(item.id, item.url)}
-                    className="w-full px-2 py-1.5 bg-white/10 hover:bg-white/20 text-white text-xs font-medium rounded-lg"
+                    className="w-full px-2 py-1.5 bg-white/10 hover:bg-white/20 text-white text-xs font-medium rounded-lg
+                               flex items-center justify-center gap-1.5"
                   >
-                    {copiedId === item.id ? '✓ Copied!' : 'Copy URL'}
+                    {copiedId === item.id ? (
+                      <>
+                        <CheckIcon className="w-3.5 h-3.5" />
+                        Copied!
+                      </>
+                    ) : 'Copy URL'}
                   </button>
                   <button
                     onClick={() => handleDelete(item)}

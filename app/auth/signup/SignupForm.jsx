@@ -318,7 +318,7 @@ export default function SignupForm() {
                 <option value="" className="bg-gray-900">Select a category…</option>
                 {activeCategories.map((c) => (
                   <option key={c.id} value={c.id} className="bg-gray-900">
-                    {c.icon} {c.name}
+                    {c.name}
                   </option>
                 ))}
                 <option value="other" className="bg-gray-900">

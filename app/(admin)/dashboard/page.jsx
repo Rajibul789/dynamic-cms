@@ -4,7 +4,11 @@ import { useEffect, useMemo }     from 'react';
 import Link                       from 'next/link';
 import { useContentStore }        from '@/store/contentStore';
 import { useUserStore }           from '@/store/userStore';
-import StatsCard, { StatsCardSkeleton } from '@/components/admin/StatsCard';
+import StatsCard                  from '@/components/admin/StatsCard';
+import {
+  UserIcon, WorkerIcon, CategoryIcon, MediaIcon,
+  PageIcon, GlobeIcon, EditIcon, WarningIcon,
+} from '@/components/icons';
 
 const ACTION_LABELS = {
   create:  { label: 'Created',  color: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' },
@@ -96,18 +100,18 @@ export default function DashboardPage() {
         </p>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <StatsCard label="Total Users"   value={stats.totalUsers}
-                     icon="👤" sub={`${stats.customers} customers`}
+                     icon={<UserIcon className="w-5 h-5" />} sub={`${stats.customers} customers`}
                      accentColor="brand"   loading={allUsersLoading} />
           <StatsCard label="Workers"       value={stats.totalWorkers}
-                     icon="👷" sub={`${stats.availableWorkers} available · ${stats.verifiedWorkers} verified`}
+                     icon={<WorkerIcon className="w-5 h-5" />} sub={`${stats.availableWorkers} available · ${stats.verifiedWorkers} verified`}
                      accentColor="emerald" loading={allWorkersLoading} />
           <StatsCard label="Categories"    value={stats.activeCategories}
-                     icon="🗂"
+                     icon={<CategoryIcon className="w-5 h-5" />}
                      sub={stats.pendingCategories > 0 ? `${stats.pendingCategories} pending` : 'All active'}
                      accentColor={stats.pendingCategories > 0 ? 'amber' : 'brand'}
                      loading={categoriesLoading} />
           <StatsCard label="Media Files"   value={stats.totalMedia}
-                     icon="🖼" accentColor="brand"
+                     icon={<MediaIcon className="w-5 h-5" />} accentColor="brand"
                      loading={loading} />
         </div>
       </div>
@@ -119,13 +123,13 @@ export default function DashboardPage() {
         </p>
         <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
           <StatsCard label="Total Pages"   value={stats.totalPages}
-                     icon="📄"             loading={loading} />
+                     icon={<PageIcon className="w-5 h-5" />} loading={loading} />
           <StatsCard label="Published"     value={stats.publishedPages}
-                     icon="🌐"            accentColor="emerald"
+                     icon={<GlobeIcon className="w-5 h-5" />} accentColor="emerald"
                      sub={`${stats.draftPages} draft${stats.draftPages !== 1 ? 's' : ''}`}
                      loading={loading} />
           <StatsCard label="Draft Pages"   value={stats.draftPages}
-                     icon="✏️"             loading={loading} />
+                     icon={<EditIcon className="w-5 h-5" />} loading={loading} />
         </div>
       </div>
 
@@ -133,7 +137,7 @@ export default function DashboardPage() {
       {stats.pendingCategories > 0 && (
         <div className="flex items-center gap-4 bg-amber-500/10 border border-amber-500/25
                          rounded-2xl px-5 py-4">
-          <span className="text-3xl">⚠️</span>
+          <WarningIcon className="w-8 h-8 text-amber-400 shrink-0" />
           <div className="flex-1">
             <p className="font-semibold text-amber-300">
               {stats.pendingCategories} category suggestion{stats.pendingCategories !== 1 ? 's' : ''} awaiting approval

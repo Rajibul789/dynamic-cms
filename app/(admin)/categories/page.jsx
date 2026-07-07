@@ -8,17 +8,14 @@ import { useToast }             from '@/components/shared/Toast';
 import { useConfirm }           from '@/components/shared/ConfirmDialog';
 import LoadingSpinner           from '@/components/shared/LoadingSpinner';
 import { categorySchema }       from '@/lib/validators/schemas';
+import { CATEGORY_ICON_OPTIONS, getCategoryIcon, normalizeIconKey } from '@/lib/categoryIcons';
+import { CheckIcon, CategoryIcon }  from '@/components/icons';
 
 const STATUS_STYLES = {
   active:   'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
   pending:  'bg-amber-500/10   text-amber-400   border-amber-500/20',
   disabled: 'bg-gray-500/10   text-gray-400    border-gray-500/20',
 };
-
-const ICON_SUGGESTIONS = [
-  '🔧', '🏠', '🚗', '🌿', '💻', '🎨', '🔌', '🚿',
-  '🔑', '🧹', '📦', '🍕', '💇', '🐾', '🏋️', '🛒',
-];
 
 // ── Category form (used for both add and edit) ─────────────────────────────
 
@@ -30,7 +27,7 @@ function CategoryForm({ initial, onSave, onCancel, saving }) {
     defaultValues: {
       name:        initial?.name        ?? '',
       description: initial?.description ?? '',
-      icon:        initial?.icon        ?? '🔧',
+      icon:        normalizeIconKey(initial?.icon),
       status:      initial?.status      ?? 'active',
     },
   });
@@ -46,27 +43,24 @@ function CategoryForm({ initial, onSave, onCancel, saving }) {
       {/* Icon picker */}
       <div>
         <label className="block text-sm font-medium text-admin-muted mb-2">Icon</label>
-        <div className="flex flex-wrap gap-2 mb-2">
-          {ICON_SUGGESTIONS.map((emoji) => (
+        <div className="flex flex-wrap gap-2">
+          {CATEGORY_ICON_OPTIONS.map(({ key, label, Icon }) => (
             <button
-              key={emoji}
+              key={key}
               type="button"
-              onClick={() => setValue('icon', emoji)}
-              className={`w-10 h-10 rounded-xl text-xl flex items-center justify-center border-2
+              onClick={() => setValue('icon', key, { shouldValidate: true })}
+              title={label}
+              aria-label={label}
+              className={`w-10 h-10 rounded-xl flex items-center justify-center border-2
                           transition-colors
-                          ${selectedIcon === emoji
-                            ? 'border-brand-500 bg-brand-600/15'
-                            : 'border-admin-border hover:border-brand-500/50'}`}
+                          ${selectedIcon === key
+                            ? 'border-brand-500 bg-brand-600/15 text-brand-400'
+                            : 'border-admin-border text-admin-muted hover:border-brand-500/50 hover:text-brand-400'}`}
             >
-              {emoji}
+              <Icon className="w-5 h-5" />
             </button>
           ))}
         </div>
-        <input
-          {...register('icon')}
-          placeholder="Or type any emoji"
-          className={`${inputCls} max-w-[160px]`}
-        />
       </div>
 
       {/* Name */}
@@ -286,7 +280,7 @@ export default function CategoriesPage() {
       {/* Empty state */}
       {!categoriesLoading && filtered.length === 0 && (
         <div className="bg-admin-card border border-admin-border rounded-2xl p-12 text-center">
-          <p className="text-5xl mb-4">🗂</p>
+          <CategoryIcon className="w-12 h-12 mb-4 mx-auto text-admin-muted/40" />
           <p className="text-admin-muted font-medium">
             {activeTab === 'pending' ? 'No pending categories' : 'No categories yet'}
           </p>
@@ -327,8 +321,11 @@ export default function CategoriesPage() {
                                 transition-all duration-200">
                   <div className="flex items-start gap-4 mb-4">
                     <div className="w-12 h-12 rounded-2xl bg-brand-600/15 border border-brand-500/20
-                                    flex items-center justify-center text-2xl shrink-0">
-                      {category.icon ?? '🔧'}
+                                    flex items-center justify-center text-brand-400 shrink-0">
+                      {(() => {
+                        const Icon = getCategoryIcon(category.icon);
+                        return <Icon className="w-6 h-6" />;
+                      })()}
                     </div>
                     <div className="flex-1 min-w-0">
                       <h3 className="font-semibold text-admin-text truncate">{category.name}</h3>
@@ -358,9 +355,11 @@ export default function CategoriesPage() {
                         onClick={() => handleApprove(category)}
                         className="flex-1 py-2 text-xs font-semibold rounded-xl
                                    bg-emerald-500/15 border border-emerald-500/30 text-emerald-400
-                                   hover:bg-emerald-500/25 transition-colors"
+                                   hover:bg-emerald-500/25 transition-colors
+                                   flex items-center justify-center gap-1.5"
                       >
-                        ✓ Approve
+                        <CheckIcon className="w-3.5 h-3.5" />
+                        Approve
                       </button>
                     )}
                     <button

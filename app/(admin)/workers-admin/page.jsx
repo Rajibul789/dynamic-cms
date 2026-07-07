@@ -4,7 +4,7 @@ import { useEffect, useState, useMemo } from 'react';
 import { useUserStore }                 from '@/store/userStore';
 import { useToast }                     from '@/components/shared/Toast';
 import LoadingSpinner                   from '@/components/shared/LoadingSpinner';
-import { VerifiedIcon, RefreshIcon }    from '@/components/icons';
+import { VerifiedIcon, RefreshIcon, StarIcon } from '@/components/icons';
 
 const DOC_TYPES = [
   { key: 'pan',     label: 'PAN'     },
@@ -347,8 +347,9 @@ export default function WorkersAdminPage() {
                                             : 'bg-admin-muted'}`} />
                         {worker.isAvailable ? 'Available' : 'Unavailable'}
                       </span>
-                      <span>
-                        ★ {(worker.rating ?? 0).toFixed(1)}
+                      <span className="flex items-center gap-1">
+                        <StarIcon className="w-3.5 h-3.5 text-amber-400" filled />
+                        {(worker.rating ?? 0).toFixed(1)}
                         ({worker.reviewCount ?? 0})
                       </span>
                       <span>{worker.ordersCompleted ?? 0} jobs</span>
