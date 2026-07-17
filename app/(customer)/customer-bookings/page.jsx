@@ -299,7 +299,9 @@ export default function CustomerBookingsPage() {
                   </div>
                   <div className="text-right shrink-0">
                     <p className="font-bold text-gray-900">
-                      {formatPrice(booking.priceQuoted)}
+                      {booking.priceQuoted > 0
+                        ? formatPrice(booking.priceQuoted)
+                        : <span className="text-gray-400 font-medium text-sm">To be discussed</span>}
                     </p>
                     <p className={`text-xs ${
                       booking.paymentStatus === 'paid' ? 'text-green-600' : 'text-gray-400'
@@ -327,6 +329,12 @@ export default function CustomerBookingsPage() {
                     <div className="sm:col-span-2">
                       <span className="text-gray-400 text-xs font-medium">Job</span>
                       <p className="line-clamp-2">{booking.description}</p>
+                    </div>
+                  )}
+                  {booking.notes && (
+                    <div className="sm:col-span-2">
+                      <span className="text-gray-400 text-xs font-medium">Notes</span>
+                      <p className="line-clamp-2">{booking.notes}</p>
                     </div>
                   )}
                 </div>

@@ -410,7 +410,9 @@ export default function CustomerDashboardPage() {
 
                   <div className="text-right">
                     <p className="font-bold text-gray-900 text-sm">
-                      {formatPrice(booking.priceQuoted)}
+                      {booking.priceQuoted > 0
+                        ? formatPrice(booking.priceQuoted)
+                        : <span className="text-gray-400 font-medium">To be discussed</span>}
                     </p>
                     <p className="text-gray-400 text-xs">
                       {booking.createdAt

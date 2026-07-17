@@ -46,22 +46,36 @@ function Stars({ rating = 0 }) {
 
 /**
  * @param {{
- *   worker:         object,
- *   onClose:        () => void,
- *   confirmedPrice?: number | null   — when set, uses this price directly (from chat)
+ *   worker:            object,
+ *   onClose:           () => void,
+ *   confirmedPrice?:   number | null   — when set, uses this price directly (from chat)
+ *   existingBookingId?: string | null  — Part 1: when set, this booking already
+ *     exists (created before chat started) and has already had its price
+ *     negotiated via chatStore's proposePrice/acceptPrice/confirmFinalPrice
+ *     chain. The form step is skipped entirely and confirmBooking() reuses
+ *     this ID instead of calling createBooking() again — this is the fix
+ *     for the "duplicate booking created at payment time" bug.
  * }} props
  */
-export default function BookingModal({ worker, onClose, confirmedPrice = null, onOpenChat = null }) {
+export default function BookingModal({
+  worker, onClose, confirmedPrice = null, onOpenChat = null, existingBookingId = null,
+}) {
   const router   = useRouter();
   const { user } = usePublicAuthStore();
-  const { createBooking, markBookingPaid } = useBookingStore();
+  const { createBooking, markBookingPaid, getBooking } = useBookingStore();
   const toast    = useToast((s) => s.show);
 
-  const [step,          setStep]          = useState('form');
+  const [step,          setStep]          = useState(existingBookingId ? 'confirm' : 'form');
   const [paymentStatus, setPaymentStatus] = useState(null); // processing|success|failed
   const [submitting, setSubmitting] = useState(false);
-  const [bookingId,  setBookingId]  = useState(null);
+  const [bookingId,  setBookingId]  = useState(existingBookingId);
   const [pricing, setPricing] = useState(null);
+  // Part 1: the already-created booking's details (description/scheduledAt/
+  // address), fetched once when existingBookingId is provided — the form
+  // step that would normally collect these is skipped in this path, so
+  // there's nothing in local form state to fall back on.
+  const [existingBooking,        setExistingBooking]        = useState(null);
+  const [loadingExistingBooking, setLoadingExistingBooking] = useState(!!existingBookingId);
 
   // Part 6 — Admin GST Mode System: whether to show GST breakdown rows.
   // Defaults to false (simplified) until settings load — finalPrice math is
@@ -74,12 +88,23 @@ export default function BookingModal({ worker, onClose, confirmedPrice = null, o
       description: '',
       scheduledAt: '',
       address:     '',
+      notes:       '',
     },
   });
 
   const description = watch('description');
   const scheduledAt = watch('scheduledAt');
   const address     = watch('address');
+  const notes       = watch('notes');
+
+  // Part 1: when reusing an existing booking, its details came from the
+  // ORIGINAL booking form (filled out before chat even started) — the local
+  // watch() values above are for the (skipped, in this path) form step and
+  // would be blank. Resolve to whichever source actually has the data.
+  const displayScheduledAt = existingBookingId ? existingBooking?.scheduledAt : scheduledAt;
+  const displayAddress     = existingBookingId ? existingBooking?.address     : address;
+  const displayDescription = existingBookingId ? existingBooking?.description : description;
+  const displayNotes       = existingBookingId ? existingBooking?.notes       : notes;
 
   useEffect(() => {
     // confirmedPrice comes from chat — use it as the base price.
@@ -121,6 +146,25 @@ export default function BookingModal({ worker, onClose, confirmedPrice = null, o
     return () => { cancelled = true; };
   }, [confirmedPrice]);
 
+  useEffect(() => {
+    if (!existingBookingId) return;
+    let cancelled = false;
+    setLoadingExistingBooking(true);
+    getBooking(existingBookingId)
+      .then((b) => {
+        if (cancelled) return;
+        setExistingBooking(b);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        toast(err.message ?? 'Could not load booking details.', 'error');
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingExistingBooking(false);
+      });
+    return () => { cancelled = true; };
+  }, [existingBookingId]); // eslint-disable-line react-hooks/exhaustive-deps
+
   async function onFormSubmit() {
     if (!user) {
       router.push('/auth/login?redirect=/services');
@@ -131,20 +175,6 @@ export default function BookingModal({ worker, onClose, confirmedPrice = null, o
     // silently no-op if a worker record is ever missing an id.
     if (!worker?.id) {
       toast('Something went wrong loading this worker. Please try again.', 'error');
-      return;
-    }
-    // PART 8 completeness fix: this app is quote-based — a real price only
-    // exists once it's been agreed in chat. Without this guard, a customer
-    // could fill the form and proceed all the way to a ₹0 "Confirm Booking"
-    // with no agreed price, even though the amber "Price not yet confirmed"
-    // notice was already shown right below.
-    //
-    // Checked against confirmedPrice (the synchronous chat-agreed price prop)
-    // rather than `pricing` (which is computed asynchronously via
-    // getPricingRates()) so a customer who clicks through very quickly isn't
-    // incorrectly blocked during the brief window before that fetch resolves.
-    if (confirmedPrice == null || confirmedPrice <= 0) {
-      toast('Please chat with the worker and agree on a price before booking.', 'warning');
       return;
     }
     setStep('confirm');
@@ -161,6 +191,26 @@ export default function BookingModal({ worker, onClose, confirmedPrice = null, o
   async function confirmBooking() {
     setSubmitting(true);
     try {
+      if (existingBookingId) {
+        // Part 1: this booking already exists — it was created BEFORE chat
+        // started, and chatStore's proposePrice/acceptPrice/confirmFinalPrice
+        // chain has already updated this SAME booking's status to
+        // 'ready_for_payment' with the agreed price. Reuse it; never create
+        // a second booking record here.
+        setBookingId(existingBookingId);
+
+        if (PAYMENT_CONFIG.enabled && (pricing?.amountInPaise ?? 0) >= 100) {
+          setPaymentStatus(null);
+          setStep('payment');
+        } else {
+          setStep('success');
+        }
+        return;
+      }
+
+      // Fresh booking — created from the worker profile's "Book Worker"
+      // flow, before any chat/price negotiation. No price yet; that gets
+      // negotiated afterward in chat once the worker accepts.
       const id = await createBooking({
         customerId:   user.uid,
         customerName: user.name,
@@ -171,20 +221,16 @@ export default function BookingModal({ worker, onClose, confirmedPrice = null, o
         description,
         scheduledAt,
         address,
-        // ← BUG FIX: was pricing?.totalAmount (always undefined) → finalPrice
-        priceQuoted:  pricing?.finalPrice ?? 0,
-        basePrice:    pricing?.basePrice  ?? 0,
-        platformFee:  pricing?.platformFee ?? 0,
-        gstAmount:    pricing?.gstAmount   ?? 0,
+        notes:        notes ?? '',
+        priceQuoted:  0,
+        basePrice:    0,
+        platformFee:  0,
+        gstAmount:    0,
       });
       setBookingId(id);
-
-      if (PAYMENT_CONFIG.enabled && (pricing?.amountInPaise ?? 0) >= 100) {
-        setPaymentStatus(null);
-        setStep('payment');
-      } else {
-        setStep('success');
-      }
+      // No price yet — booking request has been sent, awaiting the
+      // worker's acceptance. Nothing to pay yet.
+      setStep('success');
     } catch (err) {
       toast(err.message ?? 'Booking failed. Please try again.', 'error');
     } finally {
@@ -381,6 +427,24 @@ export default function BookingModal({ worker, onClose, confirmedPrice = null, o
                 )}
               </div>
 
+              {/* Additional notes */}
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 mb-1.5">
+                  Additional Notes <span className="text-gray-400 font-normal">(optional)</span>
+                </label>
+                <textarea
+                  {...register('notes')}
+                  rows={2}
+                  placeholder="Anything else the worker should know — parking, gate code, pets, etc."
+                  className={`${inputCls} resize-none`}
+                />
+                {errors.notes && (
+                  <p className="mt-1 text-xs text-red-500">
+                    {errors.notes.message}
+                  </p>
+                )}
+              </div>
+
               {/* Price summary */}
               {pricing?.fromChat ? (
                 <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 space-y-2">
@@ -407,12 +471,13 @@ export default function BookingModal({ worker, onClose, confirmedPrice = null, o
                   </p>
                 </div>
               ) : (
-                <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
-                  <p className="text-amber-700 text-sm font-medium">
-                    Price not yet confirmed
+                <div className="bg-blue-50 border border-blue-200 rounded-xl p-4">
+                  <p className="text-blue-700 text-sm font-medium">
+                    Price to be discussed
                   </p>
-                  <p className="text-amber-600 text-xs mt-0.5">
-                    Chat with the worker first to agree on a final price.
+                  <p className="text-blue-600 text-xs mt-0.5">
+                    Once {worker.name} accepts your request, you'll chat together
+                    to agree on a final price.
                   </p>
                 </div>
               )}
@@ -420,22 +485,31 @@ export default function BookingModal({ worker, onClose, confirmedPrice = null, o
           )}
 
           {/* ── Confirm ─────────────────────────────────────────────── */}
-          {step === 'confirm' && (
+          {step === 'confirm' && loadingExistingBooking && (
+            <div className="p-10 flex items-center justify-center">
+              <SpinnerIcon className="w-6 h-6 text-blue-600 animate-spin" />
+            </div>
+          )}
+
+          {step === 'confirm' && !loadingExistingBooking && (
             <div className="p-5 space-y-4">
               <div className="space-y-3 text-sm">
                 {[
                   { label: 'Service',    value: worker.categoryName },
                   {
                     label: 'Date/Time',
-                    value: scheduledAt
-                      ? new Date(scheduledAt).toLocaleString('en-IN', {
+                    value: displayScheduledAt
+                      ? new Date(displayScheduledAt).toLocaleString('en-IN', {
                           dateStyle: 'medium', timeStyle: 'short',
                         })
                       : '—',
                   },
-                  { label: 'Address',     value: address     },
+                  { label: 'Address',     value: displayAddress     },
 
-                  { label: 'Description', value: description },
+                  { label: 'Description', value: displayDescription },
+                  ...(displayNotes
+                    ? [{ label: 'Notes', value: displayNotes }]
+                    : []),
                 ].map(({ label, value }) => (
                   <div key={label} className="flex gap-4">
                     <span className="text-gray-400 font-medium w-24 shrink-0">
@@ -446,41 +520,56 @@ export default function BookingModal({ worker, onClose, confirmedPrice = null, o
                 ))}
               </div>
 
-              <div className="bg-gray-50 rounded-xl p-4">
-                <div className="flex justify-between items-center">
-                  <span className="font-semibold text-gray-700">Total Amount</span>
-                  {/* ← finalPrice, not totalAmount */}
-                  <span className="text-2xl font-bold text-gray-900">
-                    {pricing ? formatPrice(pricing.finalPrice) : 'TBD'}
-                  </span>
-                </div>
-                {pricing?.fromChat && (
-                  <p className="text-xs text-green-600 mt-0.5">
-                    Price confirmed in chat
-                  </p>
-                )}
-                <p className="text-xs text-gray-400 mt-1">
-                  {PAYMENT_CONFIG.enabled
-                    ? 'Payment processed after confirmation.'
-                    : 'Pay the worker directly on site.'}
-                </p>
-              </div>
+              {existingBookingId ? (
+                <>
+                  <div className="bg-gray-50 rounded-xl p-4">
+                    <div className="flex justify-between items-center">
+                      <span className="font-semibold text-gray-700">Total Amount</span>
+                      {/* ← finalPrice, not totalAmount */}
+                      <span className="text-2xl font-bold text-gray-900">
+                        {pricing ? formatPrice(pricing.finalPrice) : 'TBD'}
+                      </span>
+                    </div>
+                    {pricing?.fromChat && (
+                      <p className="text-xs text-green-600 mt-0.5">
+                        Price confirmed in chat
+                      </p>
+                    )}
+                    <p className="text-xs text-gray-400 mt-1">
+                      {PAYMENT_CONFIG.enabled
+                        ? 'Payment processed after confirmation.'
+                        : 'Pay the worker directly on site.'}
+                    </p>
+                  </div>
 
-              {/* ── PART 4: Cannot-cancel warning on confirm step ──── */}
-              <div className="flex items-start gap-3 px-4 py-3.5 bg-red-50 border-2
-                              border-red-200 rounded-2xl">
-                <svg className="w-5 h-5 text-red-500 shrink-0 mt-0.5" fill="none"
-                     viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round"
-                    d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71
-                       c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5
-                       -3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
-                </svg>
-                <p className="text-red-700 text-sm leading-relaxed">
-                  <strong>After completing the booking payment, this booking
-                  cannot be cancelled.</strong>
-                </p>
-              </div>
+                  {/* ── PART 4: Cannot-cancel warning on confirm step ──── */}
+                  <div className="flex items-start gap-3 px-4 py-3.5 bg-red-50 border-2
+                                  border-red-200 rounded-2xl">
+                    <svg className="w-5 h-5 text-red-500 shrink-0 mt-0.5" fill="none"
+                         viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round"
+                        d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71
+                           c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5
+                           -3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
+                    </svg>
+                    <p className="text-red-700 text-sm leading-relaxed">
+                      <strong>After completing the booking payment, this booking
+                      cannot be cancelled.</strong>
+                    </p>
+                  </div>
+                </>
+              ) : (
+                <div className="bg-blue-50 border border-blue-200 rounded-xl p-4">
+                  <p className="text-blue-700 text-sm font-medium">
+                    Ready to send your request?
+                  </p>
+                  <p className="text-blue-600 text-xs mt-1 leading-relaxed">
+                    {worker.name} will review these details and can accept or
+                    decline. No payment is needed until you both agree on a
+                    final price in chat.
+                  </p>
+                </div>
+              )}
             </div>
           )}
 
@@ -599,11 +688,20 @@ export default function BookingModal({ worker, onClose, confirmedPrice = null, o
                               justify-center mx-auto">
                 <CheckIcon className="w-8 h-8 text-green-600" />
               </div>
-              <h3 className="text-xl font-bold text-gray-900">Booking Confirmed!</h3>
+              <h3 className="text-xl font-bold text-gray-900">
+                {existingBookingId ? 'Booking Confirmed!' : 'Booking Request Sent!'}
+              </h3>
               <p className="text-gray-500 text-sm leading-relaxed">
-                Your booking request has been sent to{' '}
-                <strong>{worker.name}</strong>.
-                Chat with them to discuss details and finalise the price.
+                {existingBookingId ? (
+                  <>You've confirmed this booking with <strong>{worker.name}</strong>.</>
+                ) : (
+                  <>
+                    Your booking request has been sent to{' '}
+                    <strong>{worker.name}</strong>.
+                    Once they accept, you'll chat together to discuss details
+                    and finalise the price.
+                  </>
+                )}
               </p>
               <div className="bg-gray-50 rounded-xl p-4 text-sm text-left space-y-2">
                 {[
@@ -614,7 +712,10 @@ export default function BookingModal({ worker, onClose, confirmedPrice = null, o
                     /* ← finalPrice, not totalAmount */
                     value: pricing ? formatPrice(pricing.finalPrice) : 'TBD',
                   },
-                  { label: 'Status',  value: 'Pending acceptance' },
+                  {
+                    label: 'Status',
+                    value: existingBookingId ? 'Confirmed — pay in cash' : 'Pending acceptance',
+                  },
                 ].map(({ label, value }) => (
                   <div key={label} className="flex justify-between">
                     <span className="text-gray-400">{label}</span>
@@ -648,26 +749,30 @@ export default function BookingModal({ worker, onClose, confirmedPrice = null, o
             </>
           )}
 
-          {step === 'confirm' && (
+          {step === 'confirm' && !loadingExistingBooking && (
             <>
-              <button
-                onClick={() => setStep('form')}
-                className="flex-1 py-3 border-2 border-gray-200 text-gray-600
-                           font-semibold rounded-xl hover:border-gray-300 transition-colors"
-              >
-                ← Edit
-              </button>
+              {!existingBookingId && (
+                <button
+                  onClick={() => setStep('form')}
+                  className="flex-1 py-3 border-2 border-gray-200 text-gray-600
+                             font-semibold rounded-xl hover:border-gray-300 transition-colors"
+                >
+                  ← Edit
+                </button>
+              )}
               <button
                 onClick={confirmBooking}
-                disabled={submitting || !pricing}
+                disabled={submitting || (!!existingBookingId && !pricing)}
                 className="flex-1 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold
                            rounded-xl transition-colors disabled:opacity-50
                            flex items-center justify-center gap-2"
               >
                 {submitting ? (
                   <SpinnerIcon className="w-4 h-4" />
-                ) : (
+                ) : existingBookingId ? (
                   'Confirm Booking'
+                ) : (
+                  'Send Booking Request'
                 )}
               </button>
             </>

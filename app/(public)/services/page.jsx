@@ -615,6 +615,7 @@ export default function ServicesPage() {
         <BookingModal
           worker={bookingWorker}
           onClose={() => setBookingWorker(null)}
+          onOpenChat={(w) => { setBookingWorker(null); setChatWorker(w); }}
         />
       )}
       {chatWorker && user?.role === 'customer' && (

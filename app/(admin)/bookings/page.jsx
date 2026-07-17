@@ -50,7 +50,7 @@ export default function AdminBookingsPage() {
     .filter((b) => b.paymentStatus === 'paid')
     .reduce((sum, b) => sum + (b.priceQuoted ?? 0), 0);
   const completedCount = allBookings.filter((b) => b.status === 'completed').length;
-  const pendingCount   = allBookings.filter((b) => b.status === 'pending').length;
+  const pendingCount   = allBookings.filter((b) => b.status === 'pending_chat').length;
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
@@ -165,7 +165,9 @@ export default function AdminBookingsPage() {
                       {formatDateTime(booking.scheduledAt)}
                     </td>
                     <td className="px-5 py-4 font-semibold text-admin-text">
-                      {formatPrice(booking.priceQuoted)}
+                      {booking.priceQuoted > 0
+                        ? formatPrice(booking.priceQuoted)
+                        : <span className="text-admin-muted font-medium">To be discussed</span>}
                     </td>
                     <td className="px-5 py-4">
                       <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border

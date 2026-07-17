@@ -213,12 +213,6 @@ export default function WorkerPublicProfilePage() {
     setShowBooking(true);
   }
 
-  function handleChat() {
-    if (!user) { router.push(`/auth/login?redirect=/worker/${id}`); return; }
-    if (user.role !== 'customer') return;
-    setShowChat(true);
-  }
-
   // ── Loading ───────────────────────────────────────────────────────────────
   if (loading) {
     return (
@@ -381,28 +375,13 @@ export default function WorkerPublicProfilePage() {
               <div className="flex gap-2">
                 {canInteract && (
                   <button
-                    onClick={handleChat}
-                    className="flex items-center gap-2 px-5 py-3 rounded-xl border-2
-                               border-blue-200 text-blue-600 font-bold text-sm
-                               hover:bg-blue-50 transition-colors"
-                  >
-                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24"
-                         stroke="currentColor" strokeWidth={2}>
-                      <path strokeLinecap="round" strokeLinejoin="round"
-                        d="M8.625 12a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0 01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z" />
-                    </svg>
-                    Chat
-                  </button>
-                )}
-                {canInteract && (
-                  <button
                     onClick={handleBook}
                     className="flex items-center gap-2 px-6 py-3 bg-blue-600
                                hover:bg-blue-700 text-white font-bold rounded-xl
                                transition-colors shadow-md"
                   >
                     <BookingIcon className="w-4 h-4" />
-                    Book Now
+                    Book Worker
                   </button>
                 )}
                 {!user && (
@@ -560,7 +539,11 @@ export default function WorkerPublicProfilePage() {
 
       {/* Modals */}
       {showBooking && (
-        <BookingModal worker={worker} onClose={() => setShowBooking(false)} />
+        <BookingModal
+          worker={worker}
+          onClose={() => setShowBooking(false)}
+          onOpenChat={() => setShowChat(true)}
+        />
       )}
       {showChat && user && (
         <ChatModal peer={worker} onClose={() => setShowChat(false)} />

@@ -186,16 +186,23 @@ function WorkerWarningModal({ price, onConfirm, onCancel, confirming }) {
 // ── Main ChatModal ─────────────────────────────────────────────────────────────
 
 /**
- * Part 2 — Chat-first booking flow
+ * Part 1 — Booking-first architecture
  *
  * FLOW:
- *   1. Customer clicks "Book" → this modal opens
- *   2. Both discuss work + price in chat
+ *   0. Customer clicks "Book Worker" on the worker's profile → fills booking
+ *      details (service/date/address/description) → booking created
+ *      immediately with status 'pending_chat', chat bootstrapped alongside it
+ *   1. Worker accepts or rejects from their dashboard — this chat's composer
+ *      stays locked (bookingAwaitingAcceptance) until they accept
+ *   2. Once accepted, both discuss work + price in chat
  *   3. Worker proposes final price
- *   4. Customer accepts (customerConfirmed = true)
- *   5. Worker explicitly confirms (workerConfirmed = true) with warning
+ *   4. Customer accepts (customerConfirmed = true) → booking status
+ *      'final_price_pending'
+ *   5. Worker explicitly confirms (workerConfirmed = true) with warning →
+ *      booking status 'ready_for_payment'
  *   6. readyForPayment = true → "Proceed to Payment" button shows
- *   7. Customer clicks Proceed → BookingModal opens with confirmed price
+ *   7. Customer clicks Proceed → BookingModal opens with existingBookingId
+ *      set, reusing the SAME booking (never creates a second one)
  *
  * @param {{ peer: object, onClose: () => void }} props
  */
@@ -386,6 +393,15 @@ export default function ChatModal({ peer, onClose }) {
   if (!user || !peer) return null;
 
   const isBooked = chatStatus === 'booked';
+
+  // Part 1 — booking-first architecture: gate the composer until the
+  // worker has accepted this chat's booking request. Strict === false check
+  // (not just falsy) so any chat that existed before this field was
+  // introduced — where it's simply `undefined` — is never gated; only
+  // chats explicitly created by the new flow are affected.
+  const bookingId               = activeChat?.bookingId       ?? null;
+  const bookingWasRejected        = activeChat?.bookingRejected === true;
+  const bookingAwaitingAcceptance = activeChat?.bookingAccepted === false && !bookingWasRejected;
 
   return (
     <>
@@ -717,11 +733,30 @@ export default function ChatModal({ peer, onClose }) {
           {/* ── Input area ───────────────────────────────────────────── */}
           <div className="px-4 py-3 border-t border-gray-100 bg-white shrink-0 space-y-2">
 
+            {/* Part 1: awaiting-acceptance / declined banners */}
+            {bookingAwaitingAcceptance && (
+              <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl
+                              bg-amber-50 border border-amber-200 text-amber-700 text-xs">
+                <SpinnerIcon className="w-3.5 h-3.5 shrink-0" />
+                {isCustomer
+                  ? `Waiting for ${peer.name} to accept your booking request.`
+                  : 'Accept or decline this booking request to start chatting.'}
+              </div>
+            )}
+            {bookingWasRejected && (
+              <div className="px-3 py-2.5 rounded-xl bg-gray-100 border border-gray-200
+                              text-gray-500 text-xs">
+                This booking request was declined.
+              </div>
+            )}
+
             {/* Worker: propose price button */}
             {isWorker &&
               !showPriceInput &&
               !readyForPayment &&
-              !isBooked && (
+              !isBooked &&
+              !bookingAwaitingAcceptance &&
+              !bookingWasRejected && (
                 <button
                   onClick={() => setShowPriceInput(true)}
                   className="w-full py-2 border-2 border-blue-200 text-blue-600 text-sm
@@ -756,7 +791,11 @@ export default function ChatModal({ peer, onClose }) {
               }}
                 onKeyDown={handleKeyDown}
                 placeholder={
-                  isBooked
+                  bookingWasRejected
+                    ? 'This booking request was declined.'
+                    : bookingAwaitingAcceptance
+                    ? 'Waiting for the worker to accept your booking request…'
+                    : isBooked
                     ? 'Booking confirmed — contact details shared after payment.'
                     : readyForPayment && isCustomer
                     ? 'Proceed to payment above, or continue chatting…'
@@ -767,11 +806,11 @@ export default function ChatModal({ peer, onClose }) {
                            focus:outline-none focus:ring-2 focus:ring-blue-500
                            max-h-24"
                 rows={1}
-                disabled={isBooked}
+                disabled={isBooked || bookingAwaitingAcceptance || bookingWasRejected}
               />
               <button
                 onClick={handleSend}
-                disabled={!text.trim() || sending || isBooked}
+                disabled={!text.trim() || sending || isBooked || bookingAwaitingAcceptance || bookingWasRejected}
                 className="p-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl
                            transition-colors disabled:opacity-40 shrink-0"
                 aria-label="Send"
@@ -806,6 +845,7 @@ export default function ChatModal({ peer, onClose }) {
         <BookingModal
           worker={workerForBooking}
           confirmedPrice={confirmedPrice}
+          existingBookingId={bookingId}
           onClose={async () => {
             setShowBooking(false);
             if (chatId) await markChatBooked(chatId);

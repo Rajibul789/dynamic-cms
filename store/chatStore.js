@@ -50,6 +50,14 @@ function normalizeChat(docSnap) {
     lastReadAt:            d.lastReadAt            ?? {},
     typingAt:              d.typingAt              ?? {},   // { [uid]: ISO string }
     bookingId:             d.bookingId             ?? null,
+    // Part 1: intentionally NOT defaulted with ?? — ChatModal distinguishes
+    // "explicitly false" (brand-new chat, composer gated until accepted)
+    // from "undefined" (chat existed before this field existed, never
+    // gated) by strict === comparison. Defaulting here would collapse that
+    // distinction and either wrongly lock every legacy chat or never lock
+    // any new one, depending on which default was chosen.
+    bookingAccepted:       d.bookingAccepted,
+    bookingRejected:       d.bookingRejected,
     createdAt:             ts(d.createdAt),
     updatedAt:             ts(d.updatedAt),
   };
@@ -499,6 +507,12 @@ export const useChatStore = create((set, get) => ({
           workerConfirmed:       false,
           readyForPayment:       false,
           bookingId:             bookingId ?? null,
+          // Part 1 (booking-first architecture): explicit false (not just
+          // omitted) so ChatModal can tell "brand-new chat awaiting worker
+          // acceptance" apart from any chat that existed before this field
+          // existed — those read back as `undefined` and are never gated.
+          bookingAccepted:       false,
+          bookingRejected:       false,
           lastMessage:           systemText,
           lastMessageAt:         now,
           lastReadAt:            { [customerId]: now },
@@ -561,12 +575,50 @@ export const useChatStore = create((set, get) => ({
       });
 
       await updateDoc(doc(db, 'chats', chatId), {
-        lastMessage:   text,
-        lastMessageAt: now,
-        updatedAt:     now,
+        // Part 1: this is the actual "chat becomes active" transition —
+        // the composer in ChatModal unlocks once this flips to true.
+        bookingAccepted: true,
+        lastMessage:     text,
+        lastMessageAt:   now,
+        updatedAt:       now,
       });
     } catch (err) {
       console.warn('[chatStore] notifyBookingAccepted:', err.message);
+    }
+  },
+
+  // ── Worker rejected the booking request — lock chat, notify customer ──────
+
+  async notifyBookingRejected({ customerId, workerId, workerName }) {
+    try {
+      const { db } = await import('@/lib/firebase/config');
+      const {
+        doc, addDoc, updateDoc, collection, Timestamp,
+      } = await import('firebase/firestore');
+
+      const chatId  = getChatId(customerId, workerId);
+      const now     = Timestamp.now();
+      const text    = `${workerName} is unable to accept this booking request.`;
+
+      await addDoc(collection(db, 'chats', chatId, 'messages'), {
+        senderId:      'system',
+        senderName:    'System',
+        senderRole:    'system',
+        text,
+        type:          'system',
+        proposedPrice: null,
+        isRead:        false,
+        createdAt:     now,
+      });
+
+      await updateDoc(doc(db, 'chats', chatId), {
+        bookingRejected: true,
+        lastMessage:     text,
+        lastMessageAt:   now,
+        updatedAt:       now,
+      });
+    } catch (err) {
+      console.warn('[chatStore] notifyBookingRejected:', err.message);
     }
   },
 

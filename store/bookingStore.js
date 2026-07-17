@@ -17,6 +17,7 @@ function normalizeBooking(docSnap) {
     description:   d.description   ?? '',
     scheduledAt:   ts(d.scheduledAt),
     address:       d.address       ?? '',
+    notes:         d.notes         ?? '',
     priceQuoted:   d.priceQuoted   ?? 0,
     basePrice:     d.basePrice     ?? 0,
     platformFee:   d.platformFee   ?? 0,
@@ -217,6 +218,16 @@ export const useBookingStore = create((set, get) => ({
     }
   },
 
+  // ── Fetch a single booking by ID ────────────────────────────────────────
+
+  async getBooking(bookingId) {
+    const { db }               = await import('@/lib/firebase/config');
+    const { doc, getDoc }      = await import('firebase/firestore');
+    const snap = await getDoc(doc(db, 'bookings', bookingId));
+    if (!snap.exists()) return null;
+    return normalizeBooking(snap);
+  },
+
   // ── Create booking ────────────────────────────────────────────────────────
 
   async createBooking(data) {
@@ -238,6 +249,7 @@ export const useBookingStore = create((set, get) => ({
       description:   data.description ?? '',
       scheduledAt:   Timestamp.fromDate(new Date(data.scheduledAt)),
       address:       data.address      ?? '',
+      notes:         data.notes        ?? '',
       priceQuoted:   data.priceQuoted   ?? 0,
       basePrice:     data.basePrice     ?? data.priceQuoted ?? 0,
       platformFee:   data.platformFee   ?? 0,
@@ -353,6 +365,15 @@ export const useBookingStore = create((set, get) => ({
       },
       bookingId,
     );
+
+    // Part 1: mirror acceptBooking's chat notification — the customer sees
+    // a clear system message, and the chat composer reflects the declined
+    // state instead of sitting in "waiting for acceptance" forever.
+    await useChatStore.getState().notifyBookingRejected({
+      customerId: booking.customerId,
+      workerId:   booking.workerId,
+      workerName: booking.workerName,
+    });
   },
 
   // ── completeBooking — DEPRECATED in favour of verifyOtpAndComplete ─────────

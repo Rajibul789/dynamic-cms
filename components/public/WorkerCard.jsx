@@ -225,15 +225,6 @@ function FullWorkerCard({ worker, onBook, onChat }) {
             >
               View
             </Link>
-            {onChat && (
-              <button
-                onClick={(e) => { e.preventDefault(); e.stopPropagation(); onChat(worker); }}
-                className="px-3 py-2 rounded-xl border-2 border-blue-200 text-blue-600
-                           text-sm font-semibold hover:bg-blue-50 transition-colors"
-              >
-                Chat
-              </button>
-            )}
             <button
               onClick={(e) => { e.preventDefault(); e.stopPropagation(); onBook?.(worker); }}
               className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white

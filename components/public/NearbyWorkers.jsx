@@ -81,11 +81,12 @@ export default function NearbyWorkers({
   }
 
   const handleBook = useCallback((worker) => {
-    // Part 2: Book button opens ChatModal first (chat-first booking flow)
+    // Part 1: Book creates a booking request directly — chat is now reached
+    // only via an accepted booking, never as a standalone pre-booking option.
     if (externalOnBook) { externalOnBook(worker); return; }
     if (!user) { window.location.href = '/auth/login?redirect=/services'; return; }
     if (user.role !== 'customer') return;
-    setChatWorker(worker);   // open chat, not booking modal directly
+    setBookingWorker(worker);
   }, [user, externalOnBook]);
 
   const handleChat = useCallback((worker) => {
