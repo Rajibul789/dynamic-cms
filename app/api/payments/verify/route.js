@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic';
 
 import { NextResponse }                                    from 'next/server';
 import { requireAuthOrRespond, enforceSameOrigin }         from '@/lib/auth/middleware';
+import { getRazorpayCredentials }                          from '@/lib/razorpayCredentials';
 
 export async function POST(req) {
   const corsErr = enforceSameOrigin(req);
@@ -28,13 +29,23 @@ export async function POST(req) {
     return NextResponse.json({ verified: true, stub: true });
   }
 
-  const keySecret = process.env.RAZORPAY_KEY_SECRET;
-  if (!keySecret) {
+  // BUG FIX: this used to read only process.env.RAZORPAY_KEY_SECRET, with
+  // no fallback — so an order created via Option B (admin-panel-configured
+  // credentials, no env vars set) would always fail verification here.
+  // getRazorpayCredentials() resolves the same way create-order does.
+  const creds = await getRazorpayCredentials();
+  if (!creds) {
     return NextResponse.json(
-      { message: 'RAZORPAY_KEY_SECRET not configured.' },
+      {
+        message:
+          'Razorpay credentials not configured. ' +
+          'Option A: Add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET to .env.local. ' +
+          'Option B: Go to Admin Panel → Settings → Payment Settings.',
+      },
       { status: 500 },
     );
   }
+  const keySecret = creds.keySecret;
 
   // Verify: HMAC-SHA256(orderId + '|' + paymentId, keySecret) must equal signature
   const crypto   = await import('crypto');

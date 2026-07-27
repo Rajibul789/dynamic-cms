@@ -186,9 +186,12 @@ export const useWithdrawalStore = create((set, get) => ({
 
     const { db } = await import('@/lib/firebase/config');
     const {
-      collection, query, where, getDocs,
+      collection, query, where, orderBy, getDocs,
       addDoc, writeBatch, doc, Timestamp,
     } = await import('firebase/firestore');
+    // BUG FIX: `orderBy` is used below (oldest-earnings-first query) but was
+    // missing from this destructure, so every withdrawal request threw
+    // "orderBy is not defined" as soon as it reached that query.
 
     // Block if there is already a pending withdrawal
     const pendingSnap = await getDocs(

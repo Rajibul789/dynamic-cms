@@ -10,7 +10,13 @@
 
 import { NextResponse }     from 'next/server';
 import { getAuthPayload }   from '@/lib/auth/middleware';
-import prismaClient         from '@/lib/prisma/client';
+import prisma                from '@/lib/prisma/client';
+// BUG FIX: this used to be imported as `prismaClient` and called as
+// `prismaClient()` below — but the default export of lib/prisma/client.js
+// is an already-constructed PrismaClient *instance*, not a factory
+// function, so every call here threw "prismaClient is not a function".
+// Importing it directly as `prisma` (matching every other route in this
+// app, e.g. /api/settings, /api/pages) fixes that.
 
 // ─── POST — create a report ───────────────────────────────────────────────────
 
@@ -33,7 +39,6 @@ export async function POST(request) {
     } catch { /* unauthenticated — use values from body */ }
 
     // Persist via Prisma (MySQL / server mode)
-    const prisma = prismaClient();
     const report = await prisma.errorReport.create({
       data: {
         message:         String(body.message        || ''),
@@ -86,7 +91,6 @@ export async function GET(request) {
     if (status) where.status = status;
     if (route)  where.route  = { contains: route };
 
-    const prisma = prismaClient();
     const [reports, total] = await Promise.all([
       prisma.errorReport.findMany({
         where,
@@ -116,7 +120,6 @@ export async function PATCH(request) {
     const { id, status, notes, assignee } = await request.json();
     if (!id) return NextResponse.json({ error: 'id is required' }, { status: 400 });
 
-    const prisma  = prismaClient();
     const updated = await prisma.errorReport.update({
       where: { id },
       data:  {

@@ -169,8 +169,18 @@ export default function CustomerDashboardPage() {
       .sort((a, b) => (a.distance ?? Infinity) - (b.distance ?? Infinity));
   }, [publicWorkers, user?.location?.lat, user?.location?.lng]);
 
+  // BUG FIX: this only matched the legacy 'pending' / 'accepted' status
+  // names. The current booking flow (BookingModal + chat negotiation) uses
+  // pending_chat → discussing → final_price_pending → ready_for_payment →
+  // paid → completed, none of which matched, so this stat undercounted
+  // (often showing 0) for most customers. customer-bookings/page.jsx and
+  // worker-dashboard/page.jsx already OR the legacy names against the
+  // current ones — this brings the dashboard stat in line with them.
   const activeBookings = customerBookings.filter(
-    (b) => b.status === 'pending' || b.status === 'accepted',
+    (b) => [
+      'pending', 'pending_chat', 'accepted', 'discussing',
+      'final_price_pending', 'ready_for_payment',
+    ].includes(b.status),
   ).length;
   const openRequests = customerRequests.filter(
     (r) => r.status === 'open' || r.status === 'quoted',

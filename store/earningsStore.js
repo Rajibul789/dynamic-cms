@@ -36,6 +36,40 @@ function normalizeEarning(docSnap) {
   };
 }
 
+/**
+ * BUG FIX: totalEarnings/availableBalance/pendingWithdrawal/
+ * completedWithdrawals/lockedBalance used to be implemented as ES6 getters
+ * on the Zustand state object (`get totalEarnings() {...}`, etc).
+ *
+ * Zustand's `set(partial)` merges the next state via
+ * `Object.assign({}, state, partial)`. Object.assign *evaluates* any getter
+ * on the source object and copies the resulting value onto the target as a
+ * plain, static property — it does not copy the getter itself. That happens
+ * on the very first `set()` call in subscribeEarnings (the
+ * `earningsLoading: true` call, which runs before any real data has
+ * loaded), which permanently freezes every one of these values at 0. They
+ * never recompute again no matter how earningsList changes afterwards —
+ * which is why the worker dashboard's balance cards and the "Request
+ * Withdrawal" button (gated on availableBalance >= WITHDRAWAL_MIN) always
+ * showed/behaved as if the worker had earned nothing.
+ *
+ * Fix: compute these explicitly as plain data whenever earningsList
+ * changes, and set them in the same set() call as earningsList so they're
+ * never allowed to go stale.
+ */
+function computeEarningsAggregates(list) {
+  const sumWhere = (pred) =>
+    list.filter(pred).reduce((sum, e) => sum + (e.baseAmount ?? 0), 0);
+
+  return {
+    totalEarnings:        sumWhere((e) => e.status !== 'locked'),
+    availableBalance:     sumWhere((e) => e.status === 'available'),
+    pendingWithdrawal:    sumWhere((e) => e.status === 'pending_withdrawal'),
+    completedWithdrawals: sumWhere((e) => e.status === 'withdrawn'),
+    lockedBalance:        sumWhere((e) => e.status === 'locked'),
+  };
+}
+
 export const useEarningsStore = create((set, get) => ({
   // ── State ─────────────────────────────────────────────────────────────────
   earningsList:          [],
@@ -43,37 +77,15 @@ export const useEarningsStore = create((set, get) => ({
   earningsError:         null,
   _unsubEarnings:        null,
 
-  // ── Computed getters ───────────────────────────────────────────────────────
-
-  get totalEarnings() {
-    return get().earningsList
-      .filter((e) => e.status !== 'locked')
-      .reduce((sum, e) => sum + (e.baseAmount ?? 0), 0);
-  },
-
-  get availableBalance() {
-    return get().earningsList
-      .filter((e) => e.status === 'available')
-      .reduce((sum, e) => sum + (e.baseAmount ?? 0), 0);
-  },
-
-  get pendingWithdrawal() {
-    return get().earningsList
-      .filter((e) => e.status === 'pending_withdrawal')
-      .reduce((sum, e) => sum + (e.baseAmount ?? 0), 0);
-  },
-
-  get completedWithdrawals() {
-    return get().earningsList
-      .filter((e) => e.status === 'withdrawn')
-      .reduce((sum, e) => sum + (e.baseAmount ?? 0), 0);
-  },
-
-  get lockedBalance() {
-    return get().earningsList
-      .filter((e) => e.status === 'locked')
-      .reduce((sum, e) => sum + (e.baseAmount ?? 0), 0);
-  },
+  // ── Balance aggregates ───────────────────────────────────────────────────
+  // Plain state fields (see computeEarningsAggregates / BUG FIX note above),
+  // recomputed and included alongside earningsList on every update instead
+  // of being derived getters.
+  totalEarnings:         0,
+  availableBalance:      0,
+  pendingWithdrawal:     0,
+  completedWithdrawals:  0,
+  lockedBalance:         0,
 
   // ── Subscribe to worker's earnings ────────────────────────────────────────
 
@@ -102,10 +114,12 @@ export const useEarningsStore = create((set, get) => ({
       ),
       (snap) => {
         clearTimeout(safetyTimer);
+        const earningsList = snap.docs.map(normalizeEarning);
         set({
-          earningsList:    snap.docs.map(normalizeEarning),
+          earningsList,
           earningsLoading: false,
           earningsError:   null,
+          ...computeEarningsAggregates(earningsList),
         });
       },
       (err) => {
@@ -120,7 +134,12 @@ export const useEarningsStore = create((set, get) => ({
 
   unsubscribeEarnings() {
     get()._unsubEarnings?.();
-    set({ _unsubEarnings: null, earningsList: [], earningsError: null });
+    set({
+      _unsubEarnings: null,
+      earningsList:   [],
+      earningsError:  null,
+      ...computeEarningsAggregates([]),
+    });
   },
 
   // ── Helpers ────────────────────────────────────────────────────────────────

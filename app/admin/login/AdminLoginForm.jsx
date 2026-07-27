@@ -66,7 +66,12 @@ export default function AdminLoginForm() {
       const { user } = await adminLogin(email, password);
 
       clearBF();
-      router.replace('/dashboard');
+      // BUG FIX: this always redirected to '/dashboard', ignoring the
+      // `redirectTo` value already computed from `?redirect=` above. An
+      // admin sent here by middleware after trying to open a specific
+      // protected page (e.g. /admin/login?redirect=/settings) would land
+      // back on the dashboard instead of the page they wanted.
+      router.replace(redirectTo);
     } catch (err) {
       const bf   = readBF();
       bf.count   = (bf.count ?? 0) + 1;

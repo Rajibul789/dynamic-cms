@@ -2,49 +2,12 @@ export const dynamic = 'force-dynamic';
 
 import { NextResponse }                                from 'next/server';
 import { requireAuthOrRespond, enforceSameOrigin }     from '@/lib/auth/middleware';
-
-/**
- * Reads the Razorpay Key ID from:
- * 1. Environment variable RAZORPAY_KEY_ID (Option A — recommended)
- * 2. Firestore settings/global.razorpayKeyId (Option B — admin panel)
- *
- * Option A always takes priority.
- */
-async function getRazorpayCredentials() {
-  // Option A — environment variables (recommended)
-  if (process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET) {
-    return {
-      keyId:        process.env.RAZORPAY_KEY_ID,
-      keySecret:    process.env.RAZORPAY_KEY_SECRET,
-      merchantName: process.env.RAZORPAY_MERCHANT_NAME || 'HYS Services',
-      source:       'env',
-    };
-  }
-
-  // Option B — Firestore admin panel settings
-  const mode = process.env.NEXT_PUBLIC_BACKEND_MODE;
-  if (mode === 'firebase') {
-    try {
-      const { getFirestore } = await import('firebase-admin/firestore');
-      const snap = await getFirestore().doc('settings/global').get();
-      if (snap.exists) {
-        const data = snap.data();
-        if (data.razorpayKeyId && data.razorpayKeySecret) {
-          return {
-            keyId:        data.razorpayKeyId,
-            keySecret:    data.razorpayKeySecret,
-            merchantName: data.razorpayMerchantName || 'HYS Services',
-            source:       'firestore',
-          };
-        }
-      }
-    } catch (err) {
-      console.error('[payments] Failed to read Razorpay credentials from Firestore:', err.message);
-    }
-  }
-
-  return null;
-}
+import { getRazorpayCredentials }                      from '@/lib/razorpayCredentials';
+// BUG FIX: credential resolution used to be defined locally in this file
+// and only ever checked Firestore for Option B (admin-panel-configured
+// keys), skipping that check entirely outside firebase mode. It's now
+// shared with /api/payments/verify via lib/razorpayCredentials.js, which
+// also adds the missing server-mode (Prisma) lookup for Option B.
 
 export async function POST(req) {
   const corsErr = enforceSameOrigin(req);

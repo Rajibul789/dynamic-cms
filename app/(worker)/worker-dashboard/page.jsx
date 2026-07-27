@@ -641,10 +641,18 @@ export default function WorkerDashboardPage() {
                   )}
 
                   {(booking.status === 'pending_chat' || booking.status === 'pending') && (() => {
+                    // BUG FIX: this used to check b.status === 'accepted', but
+                    // markBookingPaid() always sets status to 'paid' once a
+                    // booking is paid (regardless of what it was before), so
+                    // that condition could never actually match a paid,
+                    // unverified job — this pre-emptive warning banner never
+                    // showed even though acceptBooking() itself correctly
+                    // blocks on status === 'paid'. Checking 'paid' here keeps
+                    // the two in sync.
                     const hasActivePaidJob = workerBookings.some(
                       (b) => b.id !== booking.id &&
                              b.paymentStatus === 'paid' &&
-                             b.status === 'accepted' &&
+                             b.status === 'paid' &&
                              !b.otpVerified,
                     );
                     return (

@@ -26,6 +26,7 @@ export async function GET(req) {
       maintenanceMessage:   'We are performing scheduled maintenance. Please check back soon.',
       platformFeePercent:   10,
       gstPercent:           18,
+      estimatedReturn:      '',
     };
 
     if (!snap.exists()) {
@@ -39,6 +40,11 @@ export async function GET(req) {
       maintenanceMessage: data.maintenanceMessage ?? defaults.maintenanceMessage,
       platformFeePercent: data.platformFeePercent ?? defaults.platformFeePercent,
       gstPercent:         data.gstPercent         ?? defaults.gstPercent,
+      // BUG FIX: this field was never included in the response, so
+      // app/maintenance/page.jsx's `data.estimatedReturn` read always came
+      // back undefined and the countdown never rendered, even when the
+      // admin had set a return time in Settings.
+      estimatedReturn:    data.estimatedReturn    ?? defaults.estimatedReturn,
     });
   } catch (err) {
     console.error('[/api/system/status] read failed:', err.message);
@@ -48,6 +54,7 @@ export async function GET(req) {
       maintenanceMessage: '',
       platformFeePercent: 10,
       gstPercent:         18,
+      estimatedReturn:    '',
     });
   }
 }

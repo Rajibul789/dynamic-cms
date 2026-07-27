@@ -249,6 +249,32 @@ async subscribeCategories() {
   get()._unsubCategories?.();
   set({ categoriesLoading: true });
 
+  // BUG FIX: this always opened a Firestore onSnapshot listener regardless
+  // of NEXT_PUBLIC_BACKEND_MODE, unlike createCategory/updateCategory/
+  // deleteCategory/approveCategory just below, which correctly go through
+  // getAdapter() and hit /api/categories (Prisma) in server mode. In server
+  // mode this function would try to read Firestore directly — which may
+  // not even be configured — and categories written via the adapter would
+  // never show up in this list. Postgres/Prisma has no push-subscription
+  // equivalent to Firestore's onSnapshot, so server mode falls back to a
+  // one-time fetch through the same adapter the writes already use.
+  if (process.env.NEXT_PUBLIC_BACKEND_MODE === 'server') {
+    try {
+      const { getAdapter } = await import('@/lib/adapters/index');
+      const adapter    = await getAdapter();
+      const categories = await adapter.getAll('categories');
+      set({
+        categories: [...categories].sort((a, b) => a.name.localeCompare(b.name)),
+        categoriesLoading: false,
+      });
+    } catch (err) {
+      console.error('[contentStore] subscribeCategories (server mode):', err.message);
+      set({ categoriesLoading: false });
+    }
+    set({ _unsubCategories: null });
+    return;
+  }
+
   const { db } = await import('@/lib/firebase/config');
   const {
     collection, query, orderBy, onSnapshot,

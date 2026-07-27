@@ -10,7 +10,13 @@
 
 import { NextResponse }   from 'next/server';
 import { getAuthPayload } from '@/lib/auth/middleware';
-import prismaClient       from '@/lib/prisma/client';
+import prisma              from '@/lib/prisma/client';
+// BUG FIX: this used to be imported as `prismaClient` and called as
+// `prismaClient()` below — but the default export of lib/prisma/client.js
+// is an already-constructed PrismaClient *instance*, not a factory
+// function, so every call here threw "prismaClient is not a function".
+// Importing it directly as `prisma` (matching every other route in this
+// app, e.g. /api/settings, /api/pages) fixes that.
 
 // ─── POST — create a log entry ────────────────────────────────────────────────
 
@@ -21,7 +27,6 @@ export async function POST(request) {
       return NextResponse.json({ error: 'message is required' }, { status: 400 });
     }
 
-    const prisma = prismaClient();
     await prisma.errorLog.create({
       data: {
         errorType:  String(body.errorType  || 'Error'),
@@ -69,7 +74,6 @@ export async function GET(request) {
     if (errorType) where.errorType = errorType;
     if (route)     where.route     = { contains: route };
 
-    const prisma = prismaClient();
     const [logs, total] = await Promise.all([
       prisma.errorLog.findMany({
         where,
@@ -99,7 +103,6 @@ export async function DELETE(request) {
     const { olderThanDays = 30 } = await request.json().catch(() => ({}));
     const cutoff = new Date(Date.now() - olderThanDays * 86400 * 1000);
 
-    const prisma  = prismaClient();
     const deleted = await prisma.errorLog.deleteMany({
       where: { timestamp: { lt: cutoff } },
     });

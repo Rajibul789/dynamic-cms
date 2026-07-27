@@ -1,5 +1,6 @@
-import PublicNav from '@/components/public/PublicNav';
-import Link      from 'next/link';
+import PublicNav      from '@/components/public/PublicNav';
+import Link           from 'next/link';
+import { cached, AppCache } from '@/lib/cache';
 
 export const metadata = {
   title: {
@@ -11,7 +12,49 @@ export const metadata = {
     'carpenters, cleaners and more — verified, rated, and available now.',
 };
 
-export default function PublicLayout({ children }) {
+/**
+ * BUG FIX: dozens of components (HeroSection, TextSection, ContactSection,
+ * job-board, not-found.jsx, ...) style themselves with
+ * `var(--color-brand, #3b82f6)`, and lib/cache.js's own top-of-file comment
+ * says this layout is supposed to read `settings/global` and expose it —
+ * but nothing ever actually fetched settings here or set the CSS variable.
+ * The admin's Primary Color picker in Settings saved correctly; it just
+ * never reached the page, so every component silently used the hardcoded
+ * fallback. This mirrors the dual-mode fetch pattern already used in
+ * app/(public)/[slug]/page.jsx.
+ */
+async function getPrimaryColor() {
+  const mode = process.env.NEXT_PUBLIC_BACKEND_MODE;
+
+  try {
+    if (mode === 'server') {
+      const prisma   = (await import('@/lib/prisma/client')).default;
+      const settings = await prisma.settings.findUnique({ where: { id: 1 } });
+      return settings?.primaryColor || '#3B82F6';
+    }
+
+    if (mode === 'firebase') {
+      return cached(
+        AppCache.SETTINGS,
+        async () => {
+          const { db }              = await import('@/lib/firebase/config');
+          const { doc, getDoc }     = await import('firebase/firestore');
+          const snap = await getDoc(doc(db, 'settings', 'global'));
+          return snap.exists() ? (snap.data().primaryColor || '#3B82F6') : '#3B82F6';
+        },
+        AppCache.SETTINGS_TTL,
+      );
+    }
+  } catch (err) {
+    console.error('[PublicLayout] Failed to read primaryColor:', err.message);
+  }
+
+  return '#3B82F6';
+}
+
+export default async function PublicLayout({ children }) {
+  const primaryColor = await getPrimaryColor();
+
   return (
     /*
      * min-h-screen flex flex-col ensures the layout fills the full viewport
@@ -19,7 +62,10 @@ export default function PublicLayout({ children }) {
      * PublicNav is a Client Component ('use client') — Next.js 14 handles this
      * correctly inside a Server Component layout.
      */
-    <div className="min-h-screen flex flex-col bg-gray-50">
+    <div
+      className="min-h-screen flex flex-col bg-gray-50"
+      style={{ '--color-brand': primaryColor }}
+    >
 
       {/* Sticky top navigation */}
       <PublicNav />

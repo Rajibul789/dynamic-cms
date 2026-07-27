@@ -5,7 +5,6 @@ generator client {
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
-  directUrl = env("DIRECT_URL")
 }
 
 model Admin {
@@ -50,6 +49,28 @@ model Settings {
   socialLinksJson Json    @default("{}")
   contactEmail   String?
   footerText     String?  @db.Text
+
+  // BUG FIX: these fields were previously missing from this model entirely,
+  // even though lib/validators/schemas.js's settingsSchema, the settings
+  // admin page's save handler, and the Firebase-mode settings store have
+  // always read/written all of them. Because the model didn't have columns
+  // for them, /api/settings silently dropped every one of these values on
+  // save in server mode — the UI would say "Settings saved successfully"
+  // while payment/GST/maintenance configuration was discarded.
+  razorpayKeyId        String  @default("")
+  razorpayKeySecret    String  @default("")
+  razorpayMerchantName String  @default("")
+  razorpaySupportEmail String  @default("")
+  platformFeePercent   Float   @default(10)
+  platformFeeType      String  @default("percent")  // percent | fixed
+  platformFixed        Float   @default(0)
+  gstPercent           Float   @default(18)
+  gstModeEnabled       Boolean @default(false)
+  withdrawalFee        Float   @default(11)
+  maintenanceMode      Boolean @default(false)
+  maintenanceMessage   String  @default("We are performing scheduled maintenance. Please check back soon.") @db.Text
+  estimatedReturn      String  @default("")
+
   updatedAt      DateTime @updatedAt
 }
 
