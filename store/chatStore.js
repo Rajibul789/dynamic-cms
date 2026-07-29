@@ -493,6 +493,25 @@ export const useChatStore = create((set, get) => ({
         `Date: ${dateStr}\n` +
         (address ? `Address: ${address}` : '');
 
+      // BUG FIX: getChatId is deterministic per (customer, worker) pair, so
+      // the same two people booking each other a second time reuse this
+      // exact chat document. Every new booking needs its OWN fresh
+      // negotiation state, regardless of how the previous booking with this
+      // same worker (or vice versa) left these fields — otherwise a
+      // brand-new, un-accepted, un-priced booking could inherit a stale
+      // bookingAccepted/readyForPayment/confirmedPrice from a prior,
+      // unrelated engagement, unlocking chat — and even the "Proceed to
+      // Payment" button with the OLD price — before the worker has seen or
+      // accepted this new request at all.
+      const freshNegotiationState = {
+        bookingAccepted:    false,
+        bookingRejected:    false,
+        customerConfirmed:  false,
+        workerConfirmed:    false,
+        readyForPayment:    false,
+        confirmedPrice:     null,
+      };
+
       if (!snap.exists()) {
         await setDoc(chatRef, {
           customerId,
@@ -502,17 +521,12 @@ export const useChatStore = create((set, get) => ({
           workerCategoryName:    workerCategoryName    ?? '',
           workerProfileImageUrl: workerProfileImageUrl ?? '',
           status:                'active',
-          confirmedPrice:        null,
-          customerConfirmed:     false,
-          workerConfirmed:       false,
-          readyForPayment:       false,
           bookingId:             bookingId ?? null,
           // Part 1 (booking-first architecture): explicit false (not just
           // omitted) so ChatModal can tell "brand-new chat awaiting worker
           // acceptance" apart from any chat that existed before this field
           // existed — those read back as `undefined` and are never gated.
-          bookingAccepted:       false,
-          bookingRejected:       false,
+          ...freshNegotiationState,
           lastMessage:           systemText,
           lastMessageAt:         now,
           lastReadAt:            { [customerId]: now },
@@ -520,10 +534,13 @@ export const useChatStore = create((set, get) => ({
           updatedAt:             now,
         });
       } else {
-        // Chat already exists (e.g. from an earlier conversation) — just update
+        // Chat already exists (e.g. an earlier, separate booking with the
+        // same worker) — reuse the thread, but this is a brand-new booking
+        // request, so its acceptance/pricing state must start fresh too.
         const { updateDoc } = await import('firebase/firestore');
         await updateDoc(chatRef, {
           bookingId:    bookingId ?? null,
+          ...freshNegotiationState,
           lastMessage:  systemText,
           lastMessageAt: now,
           updatedAt:    now,

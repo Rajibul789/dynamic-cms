@@ -47,90 +47,54 @@ function Avatar({ url, name, size = 'md' }) {
   );
 }
 
-// BUG FIX: both card variants accepted an onChat prop and every call site
-// (services/page.jsx, NearbyWorkers.jsx) passed one in, but neither variant
-// ever rendered anything that called it — "chat with this worker" from a
-// listing card was a dead end. Both variants below now render a Chat button
-// that calls onChat(worker).
-function ChatBubbleIcon({ className }) {
-  return (
-    <svg className={className} fill="none" viewBox="0 0 24 24"
-         stroke="currentColor" strokeWidth={1.75}>
-      <path strokeLinecap="round" strokeLinejoin="round"
-        d="M8 10h.01M12 10h.01M16 10h.01M21 12c0 4.556-4.03 8.25-9 8.25a9.764
-           9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0
-           01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.457-.133-.901-.5-1.185
-           C3.986 16.44 3 14.34 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z" />
-    </svg>
-  );
-}
-
 // ── Compact (dashboard list) ──────────────────────────────────────────────────
 
 function CompactWorkerCard({ worker, onBook, onChat }) {
   const hasDistance = isFinite(worker.distance) && worker.distance !== Infinity;
 
   return (
-    <div
+    <Link
+      href={`/worker/${worker.id}`}
       className="group bg-white rounded-2xl border border-gray-100 shadow-sm p-4
                  flex items-center gap-4 hover:shadow-md hover:-translate-y-0.5
                  transition-all duration-200"
     >
-      <Link
-        href={`/worker/${worker.id}`}
-        className="flex items-center gap-4 flex-1 min-w-0"
-      >
-        <Avatar url={worker.profileImageUrl} name={worker.name} size="md" />
+      <Avatar url={worker.profileImageUrl} name={worker.name} size="md" />
 
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-1.5">
-            <p className="font-semibold text-gray-900 text-sm truncate">
-              {worker.name}
-            </p>
-            {worker.isVerified && (
-              <VerifiedIcon className="w-3.5 h-3.5 text-blue-500 shrink-0" />
-            )}
-          </div>
-          <p className="text-gray-400 text-xs truncate">{worker.categoryName}</p>
-          <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-            <StarRating rating={worker.rating} />
-            {/* Part 6: Experience years */}
-            {(worker.experienceYears ?? 0) > 0 && (
-              <span className="text-xs text-gray-400">
-                {worker.experienceYears}yr exp
-              </span>
-            )}
-          </div>
-        </div>
-      </Link>
-
-      <div className="flex items-center gap-2 shrink-0">
-        <div className="text-right">
-          {hasDistance && (
-            <p className="text-xs font-medium text-blue-600">
-              {formatDistance(worker.distance)}
-            </p>
-          )}
-          {(worker.startingPrice ?? worker.pricePerHour ?? 0) > 0 && (
-            <p className="text-xs text-gray-500 mt-0.5">
-              from {formatPrice(worker.startingPrice ?? worker.pricePerHour)}
-            </p>
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-1.5">
+          <p className="font-semibold text-gray-900 text-sm truncate">
+            {worker.name}
+          </p>
+          {worker.isVerified && (
+            <VerifiedIcon className="w-3.5 h-3.5 text-blue-500 shrink-0" />
           )}
         </div>
-        {onChat && (
-          <button
-            type="button"
-            onClick={() => onChat(worker)}
-            aria-label={`Chat with ${worker.name}`}
-            className="w-9 h-9 rounded-xl border border-gray-200 text-gray-500
-                       flex items-center justify-center shrink-0
-                       hover:border-blue-300 hover:text-blue-600 transition-colors"
-          >
-            <ChatBubbleIcon className="w-4 h-4" />
-          </button>
+        <p className="text-gray-400 text-xs truncate">{worker.categoryName}</p>
+        <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+          <StarRating rating={worker.rating} />
+          {/* Part 6: Experience years */}
+          {(worker.experienceYears ?? 0) > 0 && (
+            <span className="text-xs text-gray-400">
+              {worker.experienceYears}yr exp
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div className="text-right shrink-0">
+        {hasDistance && (
+          <p className="text-xs font-medium text-blue-600">
+            {formatDistance(worker.distance)}
+          </p>
+        )}
+        {(worker.startingPrice ?? worker.pricePerHour ?? 0) > 0 && (
+          <p className="text-xs text-gray-500 mt-0.5">
+            from {formatPrice(worker.startingPrice ?? worker.pricePerHour)}
+          </p>
         )}
       </div>
-    </div>
+    </Link>
   );
 }
 
@@ -261,19 +225,6 @@ function FullWorkerCard({ worker, onBook, onChat }) {
             >
               View
             </Link>
-            {onChat && (
-              <button
-                type="button"
-                onClick={(e) => { e.preventDefault(); e.stopPropagation(); onChat(worker); }}
-                aria-label={`Chat with ${worker.name}`}
-                className="px-3 py-2 rounded-xl border border-gray-200 text-gray-600
-                           text-sm font-medium hover:border-gray-300 transition-colors
-                           flex items-center gap-1.5"
-              >
-                <ChatBubbleIcon className="w-4 h-4" />
-                Chat
-              </button>
-            )}
             <button
               onClick={(e) => { e.preventDefault(); e.stopPropagation(); onBook?.(worker); }}
               className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white

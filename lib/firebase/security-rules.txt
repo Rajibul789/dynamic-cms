@@ -222,15 +222,43 @@ service cloud.firestore {
                     );
       allow delete: if isSuperAdmin();
 
-      // FIX: Messages rule no longer uses get() to look up participants.
-      // Instead, the chatId itself encodes both UIDs (uid1_uid2 sorted).
-      // We verify the caller's UID appears in the chatId string.
-      // This removes the extra Firestore read on every message operation
-      // and eliminates the race condition on first message send.
+      // FIX: Participant verification here never uses get() — the chatId
+      // itself encodes both UIDs (uid1_uid2 sorted), so we just check the
+      // caller's UID appears in the chatId string. This avoids an extra
+      // Firestore read on every message read/create and the race condition
+      // that existed on first message send. The create rule below does add
+      // one get() of its own (see the block comment there) — that one is
+      // for the separate bookingAccepted check, not participant checking.
       match /messages/{messageId} {
-        allow read, create: if isAuthenticated() &&
-                              (chatId.matches('.*' + request.auth.uid + '.*') ||
-                               isAdmin());
+        allow read: if isAuthenticated() &&
+                      (chatId.matches('.*' + request.auth.uid + '.*') ||
+                       isAdmin());
+
+        // ── FIX (Part 1 — booking-first architecture, server-side
+        // enforcement) ────────────────────────────────────────────────────
+        // ChatModal only *disables the composer* in the UI while
+        // bookingAccepted is false — that's a UX convenience, not
+        // enforcement. Without a rule, any authenticated participant could
+        // call the SDK directly and send a real message before the worker
+        // has accepted, bypassing "chat only becomes active after
+        // acceptance" entirely. System messages stay exempt:
+        // initBookingChat's initial "New booking request" note and
+        // notifyBookingAccepted/Rejected's notices are written by
+        // chatStore itself as part of the legitimate booking/accept/reject
+        // actions — including the accept notice, which is written a
+        // moment *before* the parent chat doc's bookingAccepted flag flips
+        // to true.
+        allow create: if isAuthenticated() &&
+                        (chatId.matches('.*' + request.auth.uid + '.*') || isAdmin()) &&
+                        (
+                          request.resource.data.senderId == 'system' ||
+                          isAdmin() ||
+                          (
+                            request.resource.data.senderId == request.auth.uid &&
+                            get(/databases/$(database)/documents/chats/$(chatId)).data.bookingAccepted == true
+                          )
+                        );
+
         allow update, delete: if isAdmin();
       }
     }
