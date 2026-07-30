@@ -105,10 +105,21 @@ export default function BookingModal({
   const displayAddress     = existingBookingId ? existingBooking?.address     : address;
   const displayDescription = existingBookingId ? existingBooking?.description : description;
   const displayNotes       = existingBookingId ? existingBooking?.notes       : notes;
+  // PART 2 FIX: previously this step always priced off the `confirmedPrice`
+  // prop (sourced from ChatModal's activeChat.confirmedPrice — the CHAT
+  // document). confirmFinalPrice() in chatStore.js writes confirmedPrice to
+  // BOTH the chat doc and the booking doc in the same batch, so in the
+  // normal flow they agree — but the booking record is the one this
+  // requirement actually names, and it's the one the payment endpoint now
+  // verifies against server-side (see create-order/route.js), so the two
+  // must stay in lockstep. Prefer the fetched booking's price when reusing
+  // an existing booking; fall back to the prop only for a fresh booking
+  // that hasn't been negotiated into a real record yet.
+  const displayConfirmedPrice = existingBookingId
+    ? (existingBooking?.confirmedPrice ?? confirmedPrice)
+    : confirmedPrice;
 
   useEffect(() => {
-    // confirmedPrice comes from chat — use it as the base price.
-    //
     // PART 8 FIX: this previously called calculateFinalPrice(confirmedPrice)
     // with NO rate arguments, which silently fell back to the function's
     // hardcoded defaults (10% platform fee, percent mode, 18% GST) instead
@@ -120,12 +131,12 @@ export default function BookingModal({
     // calculateFinalPriceWithCurrentRates().
     let cancelled = false;
 
-    if (confirmedPrice != null && confirmedPrice > 0) {
+    if (displayConfirmedPrice != null && displayConfirmedPrice > 0) {
       getPricingRates().then((rates) => {
         if (cancelled) return;
         setGstModeEnabled(rates.gstModeEnabled);
         const breakdown = calculateFinalPrice(
-          confirmedPrice,
+          displayConfirmedPrice,
           rates.platformFeePercent,
           rates.gstPercent,
           rates.platformFeeType,
@@ -144,7 +155,7 @@ export default function BookingModal({
     }
 
     return () => { cancelled = true; };
-  }, [confirmedPrice]);
+  }, [displayConfirmedPrice]);
 
   useEffect(() => {
     if (!existingBookingId) return;
@@ -344,10 +355,10 @@ export default function BookingModal({
               </div>
             </div>
             <div className="text-right shrink-0">
-              {confirmedPrice ? (
+              {displayConfirmedPrice ? (
                 <div>
                   <p className="font-bold text-green-700">
-                    {formatPrice(confirmedPrice)}
+                    {formatPrice(displayConfirmedPrice)}
                   </p>
                   <p className="text-xs text-green-600">Chat agreed</p>
                 </div>
@@ -600,7 +611,7 @@ export default function BookingModal({
                 </div>
                 <div className="text-right">
                   <p className="text-xs text-gray-400">Final agreed price</p>
-                  <p className="font-bold text-green-700">{formatPrice(confirmedPrice ?? pricing?.basePrice)}</p>
+                  <p className="font-bold text-green-700">{formatPrice(displayConfirmedPrice ?? pricing?.basePrice)}</p>
                 </div>
               </div>
 
