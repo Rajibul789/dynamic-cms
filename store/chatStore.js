@@ -378,11 +378,36 @@ export const useChatStore = create((set, get) => ({
       [`lastReadAt.${self.uid}`]: now,
     });
 
+    // BUG FIX: this booking update used to write only confirmedPrice. For
+    // the chat-negotiated flow, createBooking() initializes basePrice /
+    // platformFee / gstAmount to 0 (there's no price yet at booking-request
+    // time), and nothing besides this function updates them afterward — so
+    // they stayed 0 for the booking's entire lifetime. markBookingPaid()
+    // reads exactly those fields to build the workerEarnings and
+    // transactions records, so a real, correctly-charged payment was
+    // producing earnings/transaction records with baseAmount/platformFee/
+    // gstAmount all zero. Computing the full breakdown here — the moment
+    // the price actually becomes final — keeps the booking record itself
+    // correct, not just confirmedPrice.
+    const { getPricingRates, calculateFinalPrice } = await import('@/lib/pricing');
+    const rates    = await getPricingRates();
+    const pricing  = calculateFinalPrice(
+      price,
+      rates.platformFeePercent,
+      rates.gstPercent,
+      rates.platformFeeType,
+      rates.platformFixed,
+    );
+
     // Update booking status to 'ready_for_payment'
     if (bookingIdFinal) {
       finalBatch.update(doc(db, 'bookings', bookingIdFinal), {
         status:         'ready_for_payment',
         confirmedPrice: price,
+        basePrice:      pricing.basePrice,
+        platformFee:    pricing.platformFee,
+        gstAmount:      pricing.gstAmount,
+        priceQuoted:    pricing.finalPrice,
         updatedAt:      now,
       });
     }

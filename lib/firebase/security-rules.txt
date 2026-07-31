@@ -23,6 +23,40 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'superadmin';
     }
 
+    // PART 3 FIX: split out of the bookings update rule below. The
+    // blanket "completionOtp/otpAttempts/otpStatus can never change"
+    // restriction was correct in spirit (stops a customer forging their
+    // own OTP, or either party clearing it after the worker has used it
+    // to mark a job complete) but too broad in practice: it also blocked
+    // the ONE legitimate non-admin write that ever needs to set
+    // completionOtp — bookingStore.markBookingPaid(), called by the
+    // customer immediately after a successful Razorpay payment, which
+    // generates and stores the OTP the worker will later ask for. That
+    // write was being rejected outright by this rule, which is what
+    // produced "Payment received but verification failed" — the payment
+    // itself succeeded, but the Firestore update that was supposed to
+    // record it never went through.
+    function isOtpFieldsUnchanged() {
+      return !('completionOtp' in request.resource.data.diff(resource.data).affectedKeys())
+          && !('otpAttempts'   in request.resource.data.diff(resource.data).affectedKeys())
+          && !('otpStatus'     in request.resource.data.diff(resource.data).affectedKeys());
+    }
+
+    function isFirstPaymentByCustomer() {
+      // The one legitimate moment a non-admin may set completionOtp: the
+      // customer's own markBookingPaid() write, which sets it in the same
+      // update that flips paymentStatus unpaid -> paid for the first
+      // time. otpAttempts/otpStatus still can't be touched even here, and
+      // once paymentStatus is already 'paid' this stops applying, so the
+      // OTP can never be tampered with after that point — including by
+      // the same customer calling this again.
+      return resource.data.customerId == request.auth.uid
+          && resource.data.paymentStatus != 'paid'
+          && request.resource.data.paymentStatus == 'paid'
+          && !('otpAttempts' in request.resource.data.diff(resource.data).affectedKeys())
+          && !('otpStatus'   in request.resource.data.diff(resource.data).affectedKeys());
+    }
+
     // ── admins collection ────────────────────────────────────────────────────
     match /admins/{adminId} {
       allow read:   if isAdmin();
@@ -139,9 +173,7 @@ service cloud.firestore {
                     || (isAuthenticated()
                         && (resource.data.customerId == request.auth.uid
                             || resource.data.workerId == request.auth.uid)
-                        && !('completionOtp' in request.resource.data.diff(resource.data).affectedKeys())
-                        && !('otpAttempts'   in request.resource.data.diff(resource.data).affectedKeys())
-                        && !('otpStatus'     in request.resource.data.diff(resource.data).affectedKeys()));
+                        && (isOtpFieldsUnchanged() || isFirstPaymentByCustomer()));
       allow delete: if isSuperAdmin();
     }
 
@@ -342,6 +374,24 @@ service cloud.firestore {
                     && request.resource.data.message.size() > 0;
 
       // Only admins can LIST, GET, UPDATE, or DELETE reports.
+      allow read:   if isAdmin();
+      allow update: if isAdmin();
+      allow delete: if isSuperAdmin();
+    }
+
+    // ── payment_error_log collection (Part 3) ────────────────────────────────
+    // Written by logPaymentError() in lib/pricing.js whenever payment
+    // verification or the post-payment booking update fails, so a failure
+    // leaves a record instead of vanishing into a swallowed error. Same
+    // shape as errorReports: any authenticated user can create one (scoped
+    // to their own uid), only admins can read/manage them — these contain
+    // booking/payment ids that shouldn't be readable by other users.
+    match /payment_error_log/{logId} {
+      allow create: if isAuthenticated()
+                    && request.resource.data.userId == request.auth.uid
+                    && request.resource.data.bookingId is string
+                    && request.resource.data.bookingId.size() > 0;
+
       allow read:   if isAdmin();
       allow update: if isAdmin();
       allow delete: if isSuperAdmin();

@@ -509,11 +509,41 @@ export const useBookingStore = create((set, get) => ({
       updatedAt:     now,
     });
 
-    // Create worker earnings entry
-    const basePrice   = booking.basePrice   ?? booking.priceQuoted ?? 0;
-    const platformFee = booking.platformFee ?? 0;
-    const gstAmount   = booking.gstAmount   ?? 0;
-    const totalPaid   = basePrice + platformFee + gstAmount;
+    // Compute worker-earnings / transaction figures
+    //
+    // BUG FIX: this used to read booking.basePrice/platformFee/gstAmount
+    // directly. For the chat-negotiated flow those stay at the 0 that
+    // createBooking() defaults them to unless confirmFinalPrice() also
+    // wrote the real breakdown (now fixed above it in chatStore.js) — any
+    // booking that confirmed its price before that fix shipped would still
+    // reach this point with basePrice/platformFee/gstAmount stuck at 0,
+    // producing a workerEarnings entry and a transactions record with
+    // baseAmount/platformFee/gstAmount all zero despite a real, correctly
+    // charged payment. Recomputing from booking.confirmedPrice — the field
+    // that's reliably set either way — fixes this regardless of when the
+    // booking was created. Quote-based bookings never set confirmedPrice
+    // (they set basePrice/platformFee/gstAmount directly from the accepted
+    // quote instead), so those fall back to the stored fields correctly.
+    let basePrice, platformFee, gstAmount;
+    if (booking.confirmedPrice && booking.confirmedPrice > 0) {
+      const { getPricingRates, calculateFinalPrice } = await import('@/lib/pricing');
+      const rates   = await getPricingRates();
+      const pricing = calculateFinalPrice(
+        booking.confirmedPrice,
+        rates.platformFeePercent,
+        rates.gstPercent,
+        rates.platformFeeType,
+        rates.platformFixed,
+      );
+      basePrice   = pricing.basePrice;
+      platformFee = pricing.platformFee;
+      gstAmount   = pricing.gstAmount;
+    } else {
+      basePrice   = booking.basePrice   ?? booking.priceQuoted ?? 0;
+      platformFee = booking.platformFee ?? 0;
+      gstAmount   = booking.gstAmount   ?? 0;
+    }
+    const totalPaid = basePrice + platformFee + gstAmount;
 
     try {
       await addDoc(collection(db, 'workerEarnings'), {

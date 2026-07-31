@@ -18,6 +18,7 @@ import {
   createPaymentOrder,
   openRazorpayCheckout,
   verifyPayment,
+  logPaymentError,
 }                                from '@/lib/payment';
 import {
   CloseIcon, ArrowRightIcon, SpinnerIcon,
@@ -268,13 +269,32 @@ export default function BookingModal({
         description:   `${worker.categoryName} — ${worker.name}`,
         onSuccess: async ({ paymentId, orderId, signature }) => {
             setPaymentStatus('processing');
+          let stage = 'verify';
           try {
             await verifyPayment({ paymentId, orderId, signature, bookingId });
+            stage = 'mark_paid';
             await markBookingPaid(bookingId, paymentId);
             setPaymentStatus('success');
             setStep('success');
-          } catch {
-            toast('Payment received but verification failed. Contact support.', 'error');
+          } catch (err) {
+            // PART 3 FIX: previously a bare `catch {}` — the error was
+            // never captured, so a failure here left no trace of what
+            // went wrong beyond this one generic toast. Now logged with
+            // full context so support can actually investigate, and the
+            // customer gets a booking ID to reference.
+            await logPaymentError({
+              bookingId, paymentId, orderId,
+              userId:   user?.uid,
+              workerId: worker?.id,
+              error:    err,
+              stage,
+            });
+            setPaymentStatus('failed');
+            toast(
+              `Payment received but ${stage === 'verify' ? 'verification' : 'confirmation'} ` +
+              `failed. Contact support with booking ID ${bookingId}.`,
+              'error',
+            );
           }
         },
         onDismiss: () => {
