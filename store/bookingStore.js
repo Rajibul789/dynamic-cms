@@ -1,6 +1,6 @@
-import { create }             from 'zustand';
-import { createNotification } from '@/lib/notifications';
-import { useChatStore }        from '@/store/chatStore';
+import { create }              from 'zustand';
+import { createNotification }  from '@/lib/notifications';
+import { useChatStore, getChatId } from '@/store/chatStore';
 
 const ts = (v) => v?.toDate?.()?.toISOString?.() ?? v ?? null;
 
@@ -27,6 +27,7 @@ function normalizeBooking(docSnap) {
     status:          d.status          ?? 'pending_chat',
     paymentStatus:   d.paymentStatus   ?? 'unpaid',
     paymentRef:      d.paymentRef      ?? null,
+    transactionId:   d.transactionId   ?? null,
     // Revealed after payment — phone numbers of both parties
     workerPhone:     d.workerPhone     ?? null,
     customerPhone:   d.customerPhone   ?? null,
@@ -509,6 +510,27 @@ export const useBookingStore = create((set, get) => ({
       updatedAt:     now,
     });
 
+    // BUG FIX (chat composer permanently disabled after just opening the
+    // payment sheet): markChatBooked() used to be called from ChatModal's
+    // generic onClose handler on the BookingModal it renders — meaning it
+    // fired whenever that modal was dismissed for ANY reason (X button,
+    // clicking the backdrop, browser back), not only after a successful
+    // payment. Once fired, the chat's status becomes 'booked' permanently,
+    // which disables the message composer for the rest of that
+    // conversation (see ChatModal's `isBooked` checks) — so a customer
+    // who opened the payment sheet just to check something, then closed
+    // it without paying, would find they could never type in that chat
+    // again. Calling it here instead means it only ever fires once a
+    // payment has actually gone through, regardless of which screen
+    // initiated it.
+    try {
+      await useChatStore.getState().markChatBooked(
+        getChatId(booking.customerId, booking.workerId),
+      );
+    } catch (err) {
+      console.warn('[bookingStore] markBookingPaid: markChatBooked failed', err.message);
+    }
+
     // Compute worker-earnings / transaction figures
     //
     // BUG FIX: this used to read booking.basePrice/platformFee/gstAmount
@@ -568,7 +590,7 @@ export const useBookingStore = create((set, get) => ({
 
     // Write transaction audit record
     try {
-      await addDoc(collection(db, 'transactions'), {
+      const txnRef = await addDoc(collection(db, 'transactions'), {
         bookingId,
         customerId:   booking.customerId,
         customerName: booking.customerName,
@@ -584,6 +606,10 @@ export const useBookingStore = create((set, get) => ({
         status:       'completed',
         createdAt:    now,
       });
+      // Part 4: store the transaction's own doc id on the booking so the
+      // post-payment UI can show a real Transaction ID, distinct from the
+      // Razorpay Payment ID.
+      await updateDoc(doc(db, 'bookings', bookingId), { transactionId: txnRef.id });
     } catch (err) {
       console.warn('[bookingStore] markBookingPaid: failed to write transaction', err.message);
     }

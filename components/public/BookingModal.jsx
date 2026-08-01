@@ -713,17 +713,28 @@ export default function BookingModal({
           )}
 
           {/* ── Success ─────────────────────────────────────────────── */}
-          {step === 'success' && (
+          {step === 'success' && (() => {
+            // Part 4: distinguish "just paid via Razorpay" from "fresh
+            // booking request submitted, no payment yet" — the success
+            // screen was previously identical for both, including a
+            // leftover "pay in cash" status line that doesn't reflect
+            // what actually happened for a completed online payment.
+            const justPaid = existingBookingId && paymentStatus === 'success';
+            return (
             <div className="p-8 text-center space-y-4">
               <div className="w-16 h-16 bg-green-100 rounded-2xl flex items-center
                               justify-center mx-auto">
                 <CheckIcon className="w-8 h-8 text-green-600" />
               </div>
               <h3 className="text-xl font-bold text-gray-900">
-                {existingBookingId ? 'Booking Confirmed!' : 'Booking Request Sent!'}
+                {justPaid
+                  ? '✅ Payment Successful'
+                  : existingBookingId ? 'Booking Confirmed!' : 'Booking Request Sent!'}
               </h3>
               <p className="text-gray-500 text-sm leading-relaxed">
-                {existingBookingId ? (
+                {justPaid ? (
+                  <>Your booking with <strong>{worker.name}</strong> is confirmed and paid.</>
+                ) : existingBookingId ? (
                   <>You've confirmed this booking with <strong>{worker.name}</strong>.</>
                 ) : (
                   <>
@@ -736,6 +747,9 @@ export default function BookingModal({
               </p>
               <div className="bg-gray-50 rounded-xl p-4 text-sm text-left space-y-2">
                 {[
+                  ...(justPaid && bookingId
+                    ? [{ label: 'Booking ID', value: bookingId }]
+                    : []),
                   { label: 'Worker',  value: worker.name         },
                   { label: 'Service', value: worker.categoryName },
                   {
@@ -745,17 +759,22 @@ export default function BookingModal({
                   },
                   {
                     label: 'Status',
-                    value: existingBookingId ? 'Confirmed — pay in cash' : 'Pending acceptance',
+                    value: justPaid
+                      ? 'Paid'
+                      : existingBookingId ? 'Confirmed' : 'Pending acceptance',
                   },
                 ].map(({ label, value }) => (
-                  <div key={label} className="flex justify-between">
-                    <span className="text-gray-400">{label}</span>
-                    <span className="font-medium text-gray-800">{value}</span>
+                  <div key={label} className="flex justify-between gap-3">
+                    <span className="text-gray-400 shrink-0">{label}</span>
+                    <span className="font-medium text-gray-800 text-right break-all">
+                      {value}
+                    </span>
                   </div>
                 ))}
               </div>
             </div>
-          )}
+            );
+          })()}
         </div>
 
         {/* Footer */}

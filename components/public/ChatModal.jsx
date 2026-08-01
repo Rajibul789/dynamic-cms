@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useChatStore, getChatId }                  from '@/store/chatStore';
+import { useBookingStore }                          from '@/store/bookingStore';
 import { usePublicAuthStore }                        from '@/store/publicAuthStore';
 import { validateChatMessage }                       from '@/lib/piiFilter';
 import { useToast }                                  from '@/components/shared/Toast';
@@ -211,7 +212,7 @@ export default function ChatModal({ peer, onClose }) {
   const {
     activeChatId, activeChat, messages, msgsLoading,
     openChat, closeChat, sendMessage, proposePrice,
-    acceptPrice, confirmFinalPrice, markChatBooked, setTyping,
+    acceptPrice, confirmFinalPrice, setTyping,
   }                 = useChatStore();
   const toast       = useToast((s) => s.show);
 
@@ -223,6 +224,7 @@ export default function ChatModal({ peer, onClose }) {
   const [showBooking,        setShowBooking]       = useState(false);
   const [showWorkerWarning,  setShowWorkerWarning] = useState(false);
   const [confirming,         setConfirming]        = useState(false);
+  const [paidBooking,        setPaidBooking]       = useState(null);
 
   const msgsEndRef       = useRef(null);
   const textRef          = useRef(null);
@@ -403,6 +405,19 @@ export default function ChatModal({ peer, onClose }) {
   const bookingWasRejected        = activeChat?.bookingRejected === true;
   const bookingAwaitingAcceptance = activeChat?.bookingAccepted === false && !bookingWasRejected;
 
+  // Part 4/4.1: once the chat is marked booked (i.e. markBookingPaid has
+  // actually succeeded — see bookingStore.js), fetch the booking once for
+  // its Payment ID / Transaction ID / paid-at time, shown in the
+  // post-payment card below instead of the now-hidden "Proceed to
+  // Payment" block.
+  useEffect(() => {
+    if (isBooked && bookingId) {
+      useBookingStore.getState().getBooking(bookingId).then(setPaidBooking);
+    } else {
+      setPaidBooking(null);
+    }
+  }, [isBooked, bookingId]);
+
   return (
     <>
       <div
@@ -429,7 +444,16 @@ export default function ChatModal({ peer, onClose }) {
             </div>
             <div className="flex-1 min-w-0">
               <p className="font-bold text-gray-900 truncate">{peer.name}</p>
-              <p className="text-gray-400 text-xs">{peer.categoryName}</p>
+              {isBooked && paidBooking ? (
+                <a
+                  href={`tel:${isCustomer ? paidBooking.workerPhone : paidBooking.customerPhone}`}
+                  className="text-blue-600 text-xs font-medium hover:underline"
+                >
+                  {isCustomer ? paidBooking.workerPhone : paidBooking.customerPhone}
+                </a>
+              ) : (
+                <p className="text-gray-400 text-xs">{peer.categoryName}</p>
+              )}
             </div>
 
             {/* Status badges */}
@@ -608,7 +632,7 @@ export default function ChatModal({ peer, onClose }) {
               )}
 
             {/* ── STEP 4: Both confirmed — Proceed button (customer) ─── */}
-            {isCustomer && readyForPayment && confirmedPrice && (
+            {isCustomer && readyForPayment && confirmedPrice && !isBooked && (
               <div className="bg-green-50 border border-green-300 rounded-2xl p-4
                               space-y-3 mt-3">
                 <div>
@@ -654,6 +678,42 @@ export default function ChatModal({ peer, onClose }) {
                       d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
                   </svg>
                 </button>
+              </div>
+            )}
+
+            {/* ── Part 4.1 Issue 2: post-payment confirmation (customer) ───
+                 Replaces the block above once isBooked is true, so
+                 "Proceed to Payment" can never be shown — or clicked —
+                 again for this booking. */}
+            {isCustomer && isBooked && (
+              <div className="bg-green-50 border border-green-300 rounded-2xl p-4
+                              space-y-2 mt-3">
+                <div className="flex items-center gap-2">
+                  <CheckIcon className="w-4 h-4 text-green-600" />
+                  <p className="font-bold text-green-900 text-sm">
+                    ✅ Payment Successful
+                  </p>
+                </div>
+                <p className="text-2xl font-extrabold text-green-700">
+                  {formatPrice(confirmedPrice)}
+                </p>
+                <div className="text-xs text-green-700 space-y-1 pt-2
+                                border-t border-green-200">
+                  {paidBooking?.paymentRef && (
+                    <p>Payment ID: <span className="font-mono">{paidBooking.paymentRef}</span></p>
+                  )}
+                  {paidBooking?.transactionId && (
+                    <p>Transaction ID: <span className="font-mono">{paidBooking.transactionId}</span></p>
+                  )}
+                  {paidBooking?.paidAt && (
+                    <p>
+                      Paid: {new Date(paidBooking.paidAt).toLocaleString('en-IN', {
+                        dateStyle: 'medium', timeStyle: 'short',
+                      })}
+                    </p>
+                  )}
+                  <p>Booking Status: Paid</p>
+                </div>
               </div>
             )}
 
@@ -846,9 +906,8 @@ export default function ChatModal({ peer, onClose }) {
           worker={workerForBooking}
           confirmedPrice={confirmedPrice}
           existingBookingId={bookingId}
-          onClose={async () => {
+          onClose={() => {
             setShowBooking(false);
-            if (chatId) await markChatBooked(chatId);
             onClose();
           }}
         />
