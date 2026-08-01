@@ -855,9 +855,7 @@ export default function ChatModal({ peer, onClose }) {
                     ? 'This booking request was declined.'
                     : bookingAwaitingAcceptance
                     ? 'Waiting for the worker to accept your booking request…'
-                    : isBooked
-                    ? 'Booking confirmed — contact details shared after payment.'
-                    : readyForPayment && isCustomer
+                    : readyForPayment && isCustomer && !isBooked
                     ? 'Proceed to payment above, or continue chatting…'
                     : 'Type a message…'
                 }
@@ -866,11 +864,11 @@ export default function ChatModal({ peer, onClose }) {
                            focus:outline-none focus:ring-2 focus:ring-blue-500
                            max-h-24"
                 rows={1}
-                disabled={isBooked || bookingAwaitingAcceptance || bookingWasRejected}
+                disabled={bookingAwaitingAcceptance || bookingWasRejected}
               />
               <button
                 onClick={handleSend}
-                disabled={!text.trim() || sending || isBooked || bookingAwaitingAcceptance || bookingWasRejected}
+                disabled={!text.trim() || sending || bookingAwaitingAcceptance || bookingWasRejected}
                 className="p-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl
                            transition-colors disabled:opacity-40 shrink-0"
                 aria-label="Send"
