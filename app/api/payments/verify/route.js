@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic';
 import { NextResponse }                                    from 'next/server';
 import { requireAuthOrRespond, enforceSameOrigin }         from '@/lib/auth/middleware';
 import { getRazorpayCredentials }                          from '@/lib/razorpayCredentials';
+import { writePaymentLog }                                 from '@/lib/paymentLog';
 
 export async function POST(req) {
   const corsErr = enforceSameOrigin(req);
@@ -59,11 +60,21 @@ export async function POST(req) {
       expected: expected.slice(0, 8) + '...',
       received: signature.slice(0, 8) + '...',
     });
+    await writePaymentLog(orderId, {
+      bookingId, orderId, paymentId,
+      paymentStatus: 'failed', verificationStatus: 'failed',
+      errorMessage: 'Signature verification failed.',
+    });
     return NextResponse.json(
       { message: 'Payment signature verification failed. Do not mark this booking as paid.' },
       { status: 400 },
     );
   }
+
+  await writePaymentLog(orderId, {
+    bookingId, orderId, paymentId,
+    verificationStatus: 'verified', errorMessage: null,
+  });
 
   return NextResponse.json({ verified: true });
 }

@@ -1,6 +1,7 @@
 import { create }              from 'zustand';
 import { createNotification }  from '@/lib/notifications';
 import { useChatStore, getChatId } from '@/store/chatStore';
+import { updatePaymentLog }    from '@/lib/pricing';
 
 const ts = (v) => v?.toDate?.()?.toISOString?.() ?? v ?? null;
 
@@ -479,6 +480,17 @@ export const useBookingStore = create((set, get) => ({
 
     const booking = bookingSnap.data();
 
+    // PART 5 FIX (idempotency): if this booking is already marked paid,
+    // do nothing further. Without this guard, a second call — from a
+    // retry, a race between two tabs, or any other double-invocation —
+    // would generate a brand-new completionOtp (invalidating the one
+    // already shown to the customer) and create a second workerEarnings
+    // entry and a second transactions record for the same payment.
+    if (booking.paymentStatus === 'paid') {
+      console.warn('[bookingStore] markBookingPaid: booking already paid, skipping', bookingId);
+      return;
+    }
+
     // Fetch phone numbers from users and workers collections
     let workerPhone   = null;
     let customerPhone = null;
@@ -530,6 +542,15 @@ export const useBookingStore = create((set, get) => ({
     } catch (err) {
       console.warn('[bookingStore] markBookingPaid: markChatBooked failed', err.message);
     }
+
+    // PART 6: close out the paymentLogs entry (opened by create-order,
+    // updated by verify) now that the booking is actually marked paid.
+    // Reuses the orderId create-order already stored on the booking
+    // (Part 5's pendingRazorpayOrderId) rather than adding orderId as a
+    // new parameter to this function.
+    await updatePaymentLog(booking.pendingRazorpayOrderId, {
+      paymentId: paymentRef, paymentStatus: 'completed',
+    });
 
     // Compute worker-earnings / transaction figures
     //
@@ -612,6 +633,19 @@ export const useBookingStore = create((set, get) => ({
       await updateDoc(doc(db, 'bookings', bookingId), { transactionId: txnRef.id });
     } catch (err) {
       console.warn('[bookingStore] markBookingPaid: failed to write transaction', err.message);
+    }
+
+    // Part 6: update the payment log entry create-order already wrote for
+    // this order, so it reflects the completed payment instead of staying
+    // at 'order_created' forever.
+    if (booking.pendingRazorpayOrderId) {
+      const { updatePaymentLog } = await import('@/lib/pricing');
+      await updatePaymentLog(booking.pendingRazorpayOrderId, {
+        bookingId, paymentId: paymentRef,
+        workerId: booking.workerId, customerId: booking.customerId,
+        finalPrice: basePrice, platformFee, gstAmount, totalAmount: totalPaid,
+        paymentStatus: 'paid', verificationStatus: 'verified',
+      });
     }
 
     // Notify both parties

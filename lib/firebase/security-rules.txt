@@ -397,6 +397,22 @@ service cloud.firestore {
       allow delete: if isSuperAdmin();
     }
 
+    // ── paymentLogs collection (Part 6) ──────────────────────────────────────
+    // Entries are created server-side by writePaymentLog() (create-order/
+    // verify routes, via the Admin SDK — bypasses rules entirely) when an
+    // order is created or verified. updatePaymentLog() in lib/pricing.js is
+    // the one client-side write: markBookingPaid() merges the completed
+    // payment's status onto the entry create-order already made. No client
+    // path ever creates one of these from scratch.
+    match /paymentLogs/{orderId} {
+      allow update: if isAuthenticated()
+                    && resource.data.customerId == request.auth.uid;
+
+      allow read:   if isAdmin();
+      allow create: if isAdmin();
+      allow delete: if isSuperAdmin();
+    }
+
     // ── Default deny ────────────────────────────────────────────────────────
     match /{document=**} {
       allow read, write: if false;

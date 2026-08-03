@@ -5,6 +5,7 @@ import { requireAuthOrRespond, enforceSameOrigin }     from '@/lib/auth/middlewa
 import { getRazorpayCredentials }                      from '@/lib/razorpayCredentials';
 import { getAdminAuth, getAdminDb }                    from '@/lib/firebase/admin';
 import { calculateFinalPrice }                         from '@/lib/pricing';
+import { writePaymentLog }                             from '@/lib/paymentLog';
 // BUG FIX: credential resolution used to be defined locally in this file
 // and only ever checked Firestore for Option B (admin-panel-configured
 // keys), skipping that check entirely outside firebase mode. It's now
@@ -123,6 +124,47 @@ export async function POST(req) {
     );
   }
 
+  // PART 5 FIX (idempotency): previously every call created a brand-new
+  // Razorpay order, even for a booking that already had one pending —
+  // so a double-click, or a page refresh followed by clicking Pay again
+  // before completing the first checkout, could produce two live orders
+  // for the same booking. If either got paid, nothing here stopped a
+  // second charge going through on the other. Reusing a still-fresh
+  // pending order means repeated calls always route back to the exact
+  // same Razorpay order, so completing checkout can only ever charge it
+  // once, keyed on bookingId/orderId as required.
+  const PENDING_ORDER_TTL_MS = 30 * 60 * 1000; // 30 minutes
+  const pendingAgeMs = booking.pendingRazorpayOrderCreatedAt
+    ? Date.now() - booking.pendingRazorpayOrderCreatedAt.toMillis()
+    : Infinity;
+
+  if (
+    booking.pendingRazorpayOrderId
+    && booking.pendingRazorpayOrderAmount === amountInPaise
+    && pendingAgeMs < PENDING_ORDER_TTL_MS
+  ) {
+    const creds = await getRazorpayCredentials();
+    if (creds) {
+      await writePaymentLog(booking.pendingRazorpayOrderId, {
+        bookingId, orderId: booking.pendingRazorpayOrderId,
+        workerId: booking.workerId ?? null, customerId: callerUid,
+        finalPrice: booking.confirmedPrice, platformFee: pricing.platformFee,
+        gstAmount: pricing.gstAmount, totalAmount: pricing.finalPrice,
+        paymentStatus: 'order_reused', verificationStatus: 'pending',
+      });
+      return NextResponse.json({
+        orderId:       booking.pendingRazorpayOrderId,
+        keyId:         creds.keyId,
+        merchantName:  creds.merchantName,
+        amountInPaise,
+        reused:        true,
+      });
+    }
+    // Fall through to create fresh if credentials can't be resolved —
+    // extremely unlikely given the order above was created successfully,
+    // but never block a customer on a missing-credentials edge case.
+  }
+
   // Stub mode — payment not enabled. Still returns the server-computed
   // amount, so the UI reflects the real figure even without a real gateway.
   if (process.env.NEXT_PUBLIC_PAYMENT_ENABLED !== 'true') {
@@ -180,6 +222,33 @@ export async function POST(req) {
   }
 
   const order = await rzpRes.json();
+
+  // Remember this order on the booking so a repeat call (double-click,
+  // refresh + click again) reuses it instead of minting a new one.
+  try {
+    const admin = (await import('firebase-admin')).default;
+    await getAdminDb().collection('bookings').doc(bookingId).update({
+      pendingRazorpayOrderId:        order.id,
+      pendingRazorpayOrderAmount:    order.amount,
+      pendingRazorpayOrderCreatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+  } catch (err) {
+    // Non-critical — worst case a retry creates a second order instead of
+    // reusing this one. Never block the customer's actual payment on it.
+    console.warn('[payments/create-order] Failed to record pending order:', err.message);
+  }
+
+  // PART 6: payment debugging log — one entry per attempt, keyed by
+  // orderId, updated again by /api/payments/verify and by
+  // bookingStore.markBookingPaid() as this attempt progresses.
+  await writePaymentLog(order.id, {
+    bookingId, orderId: order.id, paymentId: null,
+    workerId: booking.workerId ?? null, customerId: callerUid,
+    finalPrice: booking.confirmedPrice, platformFee: pricing.platformFee,
+    gstAmount: pricing.gstAmount, totalAmount: pricing.finalPrice,
+    paymentStatus: 'order_created', verificationStatus: 'pending',
+    errorMessage: null, timestamp: new Date(),
+  });
 
   return NextResponse.json({
     orderId:       order.id,

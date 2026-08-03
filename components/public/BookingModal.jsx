@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect }   from 'react';
+import { useState, useEffect, useRef }   from 'react';
 import { useForm }               from 'react-hook-form';
 import { zodResolver }           from '@hookform/resolvers/zod';
 import { useRouter }             from 'next/navigation';
@@ -19,6 +19,7 @@ import {
   openRazorpayCheckout,
   verifyPayment,
   logPaymentError,
+  updatePaymentLog,
 }                                from '@/lib/payment';
 import {
   CloseIcon, ArrowRightIcon, SpinnerIcon,
@@ -69,6 +70,11 @@ export default function BookingModal({
   const [step,          setStep]          = useState(existingBookingId ? 'confirm' : 'form');
   const [paymentStatus, setPaymentStatus] = useState(null); // processing|success|failed
   const [submitting, setSubmitting] = useState(false);
+  // PART 5: paired with `submitting` (drives the disabled button, but
+  // updates asynchronously via React) with a ref (updates synchronously),
+  // so two clicks arriving in the same tick — faster than a re-render —
+  // can't both slip past the `submitting` check.
+  const paymentInFlightRef = useRef(false);
   const [bookingId,  setBookingId]  = useState(existingBookingId);
   const [pricing, setPricing] = useState(null);
   // Part 1: the already-created booking's details (description/scheduledAt/
@@ -251,6 +257,13 @@ export default function BookingModal({
   }
 
   async function handlePayment() {
+    // PART 5 FIX: `submitting` (React state) disables the button, but state
+    // updates are asynchronous — two clicks in the same tick could both
+    // pass this check before the re-render lands. The ref updates
+    // synchronously, so the second call sees it immediately.
+    if (paymentInFlightRef.current) return;
+    paymentInFlightRef.current = true;
+
     setSubmitting(true);
     try {
       const order = await createPaymentOrder({
@@ -289,6 +302,10 @@ export default function BookingModal({
               error:    err,
               stage,
             });
+            await updatePaymentLog(orderId, {
+              paymentId, paymentStatus: 'failed',
+              errorMessage: err?.message ?? String(err),
+            });
             setPaymentStatus('failed');
             toast(
               `Payment received but ${stage === 'verify' ? 'verification' : 'confirmation'} ` +
@@ -307,6 +324,7 @@ export default function BookingModal({
       toast(err.message ?? 'Payment failed.', 'error');
     } finally {
       setSubmitting(false);
+      paymentInFlightRef.current = false;
     }
   }
 
